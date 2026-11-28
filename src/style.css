@@ -32,3 +32,5 @@ table.sum td:hover { background:rgba(128,128,128,.15); }
 table.sum td.sel { outline:2px solid #d9381e; outline-offset:-2px; }
 table.sum th { white-space:nowrap; }
 button.x { font-size:.7rem; border:none; background:none; color:var(--muted); cursor:pointer; }
+.more { margin:6px 0 0; font-size:.85rem; }
+.more button { font-size:.8rem; margin-left:6px; border:1px solid var(--muted); background:var(--card); color:var(--fg); border-radius:6px; padding:1px 10px; cursor:pointer; }

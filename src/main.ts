@@ -44,8 +44,8 @@ app.innerHTML = `
     <div id="stack"></div>
     <h2>時間帯 × 曜日 <select id="mode"><option value="count">動画数</option><option value="hours">推定視聴時間</option></select></h2>
     <div id="heat"></div>
-    <h2>チャンネル別 視聴時間（上位） <span class="btns"><button data-act="on" data-axis="channel">全ON</button><button data-act="off" data-axis="channel">全OFF</button></span></h2><div id="byChannel"></div>
-    <h2>カテゴリ別 視聴時間 <span class="btns"><button data-act="on" data-axis="category">全ON</button><button data-act="off" data-axis="category">全OFF</button></span></h2><div id="byCategory"></div>
+    <h2>チャンネル別 視聴時間（上位） <span class="btns"><button data-act="on" data-axis="channel">全ON</button><button data-act="off" data-axis="channel">全OFF</button></span></h2><div id="byChannel"></div><div id="byChannelMore" class="more"></div>
+    <h2>カテゴリ別 視聴時間 <span class="btns"><button data-act="on" data-axis="category">全ON</button><button data-act="off" data-axis="category">全OFF</button></span></h2><div id="byCategory"></div><div id="byCategoryMore" class="more"></div>
     <p class="note">視聴時間は「開いた動画を全編見た」前提の上限推定で、次の動画を開いた時刻で打ち切っています。</p>
   </div>
 </main>`;
@@ -204,6 +204,31 @@ $("unavailTable").addEventListener("click", (e) => {
   renderUnavailable(history);
 });
 
+/** 一覧に出す件数。「もっと見る」で増やせる */
+const limits: Record<Axis, number> = { channel: 15, category: 20 };
+const STEP: Record<Axis, number> = { channel: 15, category: 10 };
+const MAX_ROWS = 500; // 描画が重くならないための上限
+
+function renderMore(axis: Axis, id: string, shown: number, total: number): void {
+  const el = $(id);
+  const cap = Math.min(total, MAX_ROWS);
+  const btns: string[] = [];
+  if (shown < cap) {
+    btns.push(`<button data-more="${axis}" data-n="${STEP[axis]}">もっと見る（+${Math.min(STEP[axis], cap - shown)}）</button>`);
+    btns.push(`<button data-more="${axis}" data-n="all">すべて表示</button>`);
+  }
+  if (shown > (axis === "channel" ? 15 : 20)) btns.push(`<button data-more="${axis}" data-n="reset">折りたたむ</button>`);
+  el.innerHTML = total === 0 ? "" : `<span class="note">${shown} / ${total.toLocaleString()} 件${total > MAX_ROWS ? `（表示は最大 ${MAX_ROWS} 件）` : ""}</span> ${btns.join(" ")}`;
+}
+document.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-more]");
+  if (!b) return;
+  const axis = b.dataset.more as Axis;
+  const n = b.dataset.n!;
+  limits[axis] = n === "all" ? MAX_ROWS : n === "reset" ? (axis === "channel" ? 15 : 20) : limits[axis] + Number(n);
+  render();
+});
+
 const inView = (i: WatchedItem): boolean =>
   (view.source === "all" || i.source === view.source) && (view.year === "all" || i.time.getFullYear() === view.year);
 
@@ -340,10 +365,14 @@ function render(): void {
   drawHeat();
 
   // 一覧は自軸の非表示を外して表示し、グレーアウトした項目を再度 ON にできるようにする
-  drawBars($("byChannel"), sumBy(applyFilter(base, "channel").filter((i) => i.watchSec !== null), channelOf), 15,
-    { hidden: hidden.channel, onToggle: toggle("channel") });
-  drawBars($("byCategory"), sumBy(applyFilter(base, "category").filter((i) => i.watchSec !== null), categoryOf), 20,
-    { hidden: hidden.category, onToggle: toggle("category") });
+  const list = (axis: Axis, id: string) => {
+    const data = sumBy(applyFilter(base, axis).filter((i) => i.watchSec !== null), keyFn[axis]);
+    const shown = Math.min(limits[axis], data.length, MAX_ROWS);
+    drawBars($(id), data, shown, { hidden: hidden[axis], onToggle: toggle(axis) });
+    renderMore(axis, `${id}More`, shown, data.length);
+  };
+  list("channel", "byChannel");
+  list("category", "byCategory");
 }
 
 $("result").addEventListener("click", (e) => {
