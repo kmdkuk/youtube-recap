@@ -10,16 +10,19 @@ Google Takeout の YouTube 視聴履歴（`watch-history.json`）をブラウザ
 
 ## 使い方
 
-1. [Google Takeout](https://takeout.google.com/) で「YouTube と YouTube Music」→「履歴」を **JSON** 形式で取得し、`data/` に `watch-history.json` を置く（`data/` は git 管理外）。
-2. 動画の長さ・カテゴリを取得する（YouTube Data API v3 のキーが必要）。
+1. [Google Takeout](https://takeout.google.com/) で「YouTube と YouTube Music」→「履歴」を **JSON** 形式で取得する。
+2. API キー（YouTube Data API v3）を `.env` に設定する。
 
    ```bash
    cp .env.example .env   # YOUTUBE_API_KEY を記入
    npm install
-   npm run fetch-meta -- data/watch-history.json   # data/meta.json を生成（差分取得）
    ```
 
-3. `npm run dev` で起動し、`watch-history.json` と `meta.json` をブラウザにドロップする。
+3. `npm run dev` で起動し、ブラウザに `watch-history.json` をアップロード（ドロップ）する。
+   動画の長さ・カテゴリは、開発サーバーが `.env` のキーでバックグラウンド取得し、進捗に応じてグラフが更新される。
+   取得結果は `data/meta.json` にキャッシュされ、次回以降は差分のみ取得する。API キーはブラウザには渡らない。
+
+> `npm run fetch-meta -- <watch-history.json>` で CLI からも取得できる。`meta.json` をブラウザに手動でドロップしてもよい。
 
 ## 開発
 

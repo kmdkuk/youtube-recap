@@ -9,9 +9,9 @@ app.innerHTML = `
 <main>
   <h1>YouTube Recap</h1>
   <div class="drop" id="drop">
-    <p>watch-history.json と meta.json（任意）をここにドロップ、または選択</p>
+    <p>watch-history.json をここにドロップ、または選択</p>
     <input type="file" id="files" accept=".json" multiple />
-    <p class="note">ファイルはブラウザ内だけで処理され、外部には送信されません。meta.json は <code>npm run fetch-meta</code> で生成します。</p>
+    <p class="note">ファイルはブラウザ内だけで処理され、外部には送信されません。動画の長さ・カテゴリは、アップロード後に <code>.env</code> の API キーを使ってバックグラウンドで取得されます（<code>data/meta.json</code> にキャッシュ）。meta.json を手動で一緒にドロップすることもできます。</p>
   </div>
   <p id="msg" class="note"></p>
   <div id="result" hidden>
@@ -40,6 +40,32 @@ async function load(files: FileList | File[]): Promise<void> {
     }
   }
   render();
+  if (history) void startBackgroundFetch(history);
+}
+
+let fetchNote = "";
+
+/** サーバー(.env の API キー)にメタ情報取得をバックグラウンドで依頼し、進捗をポーリングして再描画する。 */
+async function startBackgroundFetch(h: HistoryEntry[]): Promise<void> {
+  try {
+    const st0 = (await (await fetch("/api/meta/status")).json()) as { keyConfigured: boolean };
+    if (!st0.keyConfigured) {
+      fetchNote = "YOUTUBE_API_KEY が未設定です。.env に設定して再起動するか、meta.json を手動で読み込んでください。";
+      return render();
+    }
+    await fetch("/api/meta/start", { method: "POST", body: JSON.stringify({ ids: [...new Set(h.map((e) => e.videoId))] }) });
+    for (;;) {
+      const st = (await (await fetch("/api/meta/status")).json()) as { running: boolean; done: number; total: number; error: string | null };
+      meta = { ...meta, ...((await (await fetch("/api/meta")).json()) as MetaMap) };
+      fetchNote = st.error ? `メタ情報の取得に失敗: ${st.error}` : st.running ? `メタ情報を取得中… ${st.done} / ${st.total}` : "";
+      render();
+      if (!st.running) return;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  } catch {
+    fetchNote = ""; // API が無い環境（静的ビルドなど）では手動読込にフォールバック
+    render();
+  }
 }
 
 function render(): void {
@@ -47,7 +73,7 @@ function render(): void {
   const items = estimateWatchTimes(history, meta);
   const known = items.filter((i) => i.watchSec !== null);
   const hours = known.reduce((s, i) => s + (i.watchSec ?? 0), 0) / 3600;
-  $("msg").textContent = Object.keys(meta).length === 0 ? "meta.json が未読込のため、視聴時間・カテゴリは表示されません。" : "";
+  $("msg").textContent = fetchNote || (Object.keys(meta).length === 0 ? "meta.json が未読込のため、視聴時間・カテゴリは表示されません。" : "");
   $("result").hidden = false;
   $("stats").innerHTML = [
     ["動画数", history.length.toLocaleString()],
