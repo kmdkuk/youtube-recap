@@ -1,7 +1,7 @@
 import "./style.css";
 import { drawBars, drawCalendar, drawHeatmap, drawStack } from "./charts";
 import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries, sumBy, type Bucket } from "./lib/estimate";
-import { listUnavailable } from "./lib/unavailable";
+import { listUnavailable, type Neighbor } from "./lib/unavailable";
 import { mergeHistories, parseHistory } from "./lib/parse";
 import type { HistoryEntry, MetaMap, WatchedItem } from "./lib/types";
 
@@ -135,14 +135,19 @@ function renderUnavailable(h: HistoryEntry[]): void {
   const pct = (n: number) => ((n / rows.length) * 100).toFixed(0);
   $("unavailSum").textContent = `一覧を開く（履歴にタイトルが残っている: ${withTitle} 本 (${pct(withTitle)}%)、チャンネル名が残っている: ${withChannel} 本 (${pct(withChannel)}%)）`;
   const LIMIT = 500;
+  const gap = (s: number) => (s < 90 ? `${Math.round(s)}秒` : s < 5400 ? `${Math.round(s / 60)}分` : s < 129600 ? `${Math.round(s / 3600)}時間` : `${Math.round(s / 86400)}日`);
+  const near = (n: Neighbor | null, dir: "前" | "後") =>
+    n
+      ? `<div>${n.title ? esc(n.title) : `<span class="note">（タイトル不明）</span>`}</div><div class="note">${n.channel ? esc(n.channel) + " · " : ""}${gap(n.gapSec)}${dir}</div>`
+      : "—";
   const body = rows.slice(0, LIMIT).map((r) => {
     const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(r.videoId)}`;
     const wayback = `https://web.archive.org/web/2/${watch}`;
     const ch = r.channel ? (r.channelUrl ? `<a href="${esc(r.channelUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.channel)}</a>` : esc(r.channel)) : "—";
-    return `<tr><td>${r.lastTime.toLocaleDateString("ja-JP")}</td><td>${r.count}</td><td>${r.title ? esc(r.title) : "—"}</td><td>${ch}</td>`
+    return `<tr><td>${r.lastTime.toLocaleDateString("ja-JP")}</td><td>${r.count}</td><td>${r.title ? esc(r.title) : "—"}</td><td>${ch}</td><td>${near(r.prev, "前")}</td><td>${near(r.next, "後")}</td>`
       + `<td><a href="${watch}" target="_blank" rel="noopener noreferrer">YouTube</a> · <a href="${wayback}" target="_blank" rel="noopener noreferrer">Wayback</a></td></tr>`;
   }).join("");
-  $("unavailTable").innerHTML = `<table><thead><tr><th>最終視聴</th><th>回数</th><th>タイトル</th><th>チャンネル</th><th>探す</th></tr></thead><tbody>${body}</tbody></table>`
+  $("unavailTable").innerHTML = `<table><thead><tr><th>最終視聴</th><th>回数</th><th>タイトル</th><th>チャンネル</th><th>直前に見た動画</th><th>直後に見た動画</th><th>探す</th></tr></thead><tbody>${body}</tbody></table>`
     + (rows.length > LIMIT ? `<p class="note">新しい順に ${LIMIT} 件まで表示（全 ${rows.length} 件）。</p>` : "");
 }
 

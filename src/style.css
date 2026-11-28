@@ -23,3 +23,4 @@ table { border-collapse:collapse; font-size:.8rem; width:100%; }
 th,td { text-align:left; padding:3px 8px; border-bottom:1px solid rgba(128,128,128,.25); }
 th { position:sticky; top:0; background:var(--bg); }
 #unavailDetails summary { cursor:pointer; }
+td { vertical-align:top; } td:nth-child(n+3):nth-child(-n+6) { min-width:140px; }

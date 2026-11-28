@@ -92,5 +92,7 @@ describe("listUnavailable", () => {
     const r = listUnavailable(h, m);
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({ videoId: "x", count: 2, title: "foo", channel: "ch" });
+    expect(r[0]!.prev).toMatchObject({ videoId: "x" }); // 直前の視聴（ここでは同じ動画の 1 月分）
+    expect(r[0]!.next).toMatchObject({ videoId: "a", title: "ok", channel: "c" });
   });
 });
