@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { estimateWatchTimes, heatmapCounts } from "./estimate";
-import { extractVideoId, parseHistory } from "./parse";
+import { extractVideoId, mergeHistories, parseHistory } from "./parse";
 import type { HistoryEntry, MetaMap } from "./types";
 
 const e = (id: string, iso: string): HistoryEntry => ({ videoId: id, title: id, channel: "c", time: new Date(iso) });
@@ -43,5 +43,15 @@ describe("heatmapCounts", () => {
   it("曜日×時間で集計する", () => {
     const [it] = estimateWatchTimes([e("a", "2024-01-01T12:00:00")], meta);
     expect(heatmapCounts([it!], false)[new Date("2024-01-01T12:00:00").getDay()]![12]).toBe(1);
+  });
+});
+
+describe("mergeHistories", () => {
+  it("重複を除き時刻昇順に合算する", () => {
+    const r = mergeHistories(
+      [e("a", "2024-01-02T00:00:00Z"), e("b", "2024-01-01T00:00:00Z")],
+      [e("a", "2024-01-02T00:00:00Z"), e("c", "2024-01-03T00:00:00Z")],
+    );
+    expect(r.map((x) => x.videoId)).toEqual(["b", "a", "c"]);
   });
 });

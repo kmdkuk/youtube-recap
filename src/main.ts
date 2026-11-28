@@ -1,7 +1,7 @@
 import "./style.css";
 import { drawBars, drawHeatmap } from "./charts";
 import { estimateWatchTimes, heatmapCounts, sumBy } from "./lib/estimate";
-import { parseHistory } from "./lib/parse";
+import { mergeHistories, parseHistory } from "./lib/parse";
 import type { HistoryEntry, MetaMap } from "./lib/types";
 
 const app = document.getElementById("app")!;
@@ -9,7 +9,7 @@ app.innerHTML = `
 <main>
   <h1>YouTube Recap</h1>
   <div class="drop" id="drop">
-    <p>watch-history.json をここにドロップ、または選択</p>
+    <p>watch-history.json をここにドロップ、または選択（複数ファイル可。ブランドアカウント分などは追加でドロップすると合算されます）</p>
     <input type="file" id="files" accept=".json" multiple />
     <p class="note">ファイルはブラウザ内だけで処理され、外部には送信されません。動画の長さ・カテゴリは、アップロード後に <code>.env</code> の API キーを使ってバックグラウンドで取得されます（<code>data/meta.json</code> にキャッシュ）。meta.json を手動で一緒にドロップすることもできます。</p>
   </div>
@@ -32,7 +32,7 @@ async function load(files: FileList | File[]): Promise<void> {
   for (const f of Array.from(files)) {
     try {
       const json: unknown = JSON.parse(await f.text());
-      if (Array.isArray(json)) history = parseHistory(json);
+      if (Array.isArray(json)) history = mergeHistories(history ?? [], parseHistory(json));
       else meta = json as MetaMap;
     } catch (err) {
       $("msg").textContent = `${f.name}: ${(err as Error).message}`;

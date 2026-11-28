@@ -10,7 +10,7 @@ Google Takeout の YouTube 視聴履歴（`watch-history.json`）をブラウザ
 
 ## 使い方
 
-1. [Google Takeout](https://takeout.google.com/) で「YouTube と YouTube Music」→「履歴」を **JSON** 形式で取得する。
+1. [Google Takeout](https://takeout.google.com/) で「YouTube と YouTube Music」→「履歴」を **JSON** 形式で取得する。ブランドアカウントで視聴している場合は、Takeout 右上のアイコンからそのアカウントに切り替えて別途取得する（履歴はアカウントごとに別）。複数ファイルはまとめてドロップすれば合算される。
 2. API キー（YouTube Data API v3）を `.env` に設定する。
 
    ```bash

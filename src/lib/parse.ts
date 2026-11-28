@@ -39,3 +39,16 @@ export function parseHistory(json: unknown): HistoryEntry[] {
   }
   return out.sort((a, b) => a.time.getTime() - b.time.getTime());
 }
+
+/** 複数アカウント分の履歴を合算する。同一動画・同一時刻の重複は除き、時刻昇順で返す。 */
+export function mergeHistories(...lists: HistoryEntry[][]): HistoryEntry[] {
+  const seen = new Set<string>();
+  const out: HistoryEntry[] = [];
+  for (const e of lists.flat()) {
+    const k = `${e.videoId}@${e.time.getTime()}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(e);
+  }
+  return out.sort((a, b) => a.time.getTime() - b.time.getTime());
+}
