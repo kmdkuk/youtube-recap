@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { categoryName } from "../src/lib/categories";
 import type { MetaMap } from "../src/lib/types";
 
 const API = "https://www.googleapis.com/youtube/v3";
@@ -60,7 +61,7 @@ export async function fetchMeta({ ids, key, cachePath, onProgress }: FetchOption
       meta[v.id] = {
         durationSec: parseDuration(v.contentDetails.duration),
         categoryId: v.snippet.categoryId,
-        categoryTitle: catName.get(v.snippet.categoryId) ?? v.snippet.categoryId,
+        categoryTitle: categoryName(v.snippet.categoryId, catName.get(v.snippet.categoryId) ?? ""),
         channelTitle: v.snippet.channelTitle,
       };
     }

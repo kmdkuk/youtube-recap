@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries } from "./estimate";
+import { categoryName } from "./categories";
 import { extractVideoId, mergeHistories, parseHistory } from "./parse";
 import type { HistoryEntry, MetaMap } from "./types";
 
@@ -68,5 +69,13 @@ describe("dailyTotals / stackSeries", () => {
     const s = stackSeries(items, (i) => i.category, "day");
     expect(s.rows).toHaveLength(3);
     expect(s.rows[1]!["Music"]).toBe(0);
+  });
+});
+
+describe("categoryName", () => {
+  it("ID そのままの名前は辞書で補う", () => {
+    expect(categoryName("29", "29")).toBe("非営利団体と社会活動");
+    expect(categoryName("20", "ゲーム")).toBe("ゲーム");
+    expect(categoryName("999", "")).toBe("999");
   });
 });

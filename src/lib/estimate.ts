@@ -1,3 +1,4 @@
+import { categoryName } from "./categories";
 import type { HistoryEntry, MetaMap, WatchedItem } from "./types";
 
 /**
@@ -18,7 +19,7 @@ export function estimateWatchTimes(entries: HistoryEntry[], meta: MetaMap): Watc
         watchSec = Math.min(watchSec, Math.max(gap, 0));
       }
     }
-    return { ...e, watchSec, category: usable?.categoryTitle ?? "(不明)" };
+    return { ...e, watchSec, category: usable ? categoryName(usable.categoryId, usable.categoryTitle) : "(不明)" };
   });
 }
 
