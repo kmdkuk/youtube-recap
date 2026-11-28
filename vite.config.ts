@@ -27,6 +27,8 @@ function readBody(req: IncomingMessage): Promise<string> {
  */
 function metaApi(key: string): Plugin {
   const job: Job = { running: false, done: 0, total: 0, error: null };
+  /** 取得中に追加で依頼された ID（実行中のジョブが終わったあと続けて処理する） */
+  const pending = new Set<string>();
   return {
     name: "meta-api",
     configureServer(server) {
@@ -46,7 +48,6 @@ function metaApi(key: string): Plugin {
         if (req.method === "GET" && url.pathname === "/since") return send(200, store.since(Number(url.searchParams.get("rev")) || 0));
         if (req.method === "POST" && url.pathname === "/start") {
           if (!key) return send(400, { error: "YOUTUBE_API_KEY が未設定です" });
-          if (job.running) return send(200, { started: false });
           let ids: string[];
           try {
             const body = JSON.parse(await readBody(req)) as { ids?: unknown };
@@ -54,10 +55,23 @@ function metaApi(key: string): Plugin {
           } catch {
             return send(400, { error: "invalid body" });
           }
+          ids.forEach((id) => pending.add(id));
+          if (job.running) return send(200, { started: false, queued: true }); // 実行中なら、終わったあとに続けて処理する
           Object.assign(job, { running: true, done: 0, total: 0, error: null });
-          fetchMeta({ ids, key, store, onProgress: (done, total) => Object.assign(job, { done, total }) })
-            .catch((e: unknown) => { job.error = e instanceof Error ? e.message : String(e); })
-            .finally(() => { job.running = false; });
+          void (async () => {
+            try {
+              while (pending.size) {
+                const batch = [...pending];
+                pending.clear();
+                await fetchMeta({ ids: batch, key, store, onProgress: (done, total) => Object.assign(job, { done, total }) });
+              }
+            } catch (e) {
+              pending.clear();
+              job.error = e instanceof Error ? e.message : String(e);
+            } finally {
+              job.running = false;
+            }
+          })();
           return send(200, { started: true });
         }
         send(404, { error: "not found" });

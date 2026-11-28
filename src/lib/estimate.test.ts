@@ -139,3 +139,24 @@ describe("source tagging", () => {
     expect(m.map((x) => x.source)).toEqual(["main.json", "brand.json"]); // 重複は先のファイルに付く
   });
 });
+
+describe("estimateWatchTimes: 長さ 0（ライブ等）", () => {
+  const live: MetaMap = { l: { durationSec: 0, categoryId: "20", categoryTitle: "ゲーム", channelTitle: "c" }, ...meta };
+  it("次の動画までの間隔で推定し、最大 3 時間で打ち切る", () => {
+    const r = estimateWatchTimes([e("l", "2024-01-01T00:00:00Z"), e("a", "2024-01-01T00:10:00Z")], live);
+    expect(r[0]!.watchSec).toBe(600);
+    const r2 = estimateWatchTimes([e("l", "2024-01-01T00:00:00Z"), e("a", "2024-01-01T09:00:00Z")], live);
+    expect(r2[0]!.watchSec).toBe(3 * 3600);
+  });
+  it("直後が無ければ不明（null）、0 時間にはしない", () => {
+    expect(estimateWatchTimes([e("l", "2024-01-01T00:00:00Z")], live)[0]!.watchSec).toBeNull();
+  });
+});
+
+describe("stackSeries: 大量データ", () => {
+  it("20 万件でも例外にならない", () => {
+    const many: HistoryEntry[] = Array.from({ length: 200_000 }, (_, i) => e("a", new Date(2024, 0, 1, 0, 0, i).toISOString()));
+    const items = estimateWatchTimes(many, meta);
+    expect(() => stackSeries(items, (i) => i.category, "month")).not.toThrow();
+  });
+});

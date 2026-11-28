@@ -46,7 +46,7 @@ app.innerHTML = `
     <div id="heat"></div>
     <h2>チャンネル別 視聴時間（上位） <span class="btns"><button data-act="on" data-axis="channel">全ON</button><button data-act="off" data-axis="channel">全OFF</button></span></h2><div id="byChannel"></div><div id="byChannelMore" class="more"></div>
     <h2>カテゴリ別 視聴時間 <span class="btns"><button data-act="on" data-axis="category">全ON</button><button data-act="off" data-axis="category">全OFF</button></span></h2><div id="byCategory"></div><div id="byCategoryMore" class="more"></div>
-    <p class="note">視聴時間は「開いた動画を全編見た」前提の上限推定で、次の動画を開いた時刻で打ち切っています。</p>
+    <p class="note">視聴時間は「開いた動画を全編見た」前提の上限推定で、次の動画を開いた時刻で打ち切っています（ライブ配信など長さが取れない動画は、次の動画までの間隔で最大 3 時間として推定）。</p>
   </div>
 </main>`;
 
@@ -56,7 +56,7 @@ let history: HistoryEntry[] | null = null;
 const sources = new Map<string, HistoryEntry[]>();
 /** 表示範囲。source は ファイル名 or "all"、year は西暦 or "all" */
 const view: { source: string; year: "all" | number } = { source: "all", year: "all" };
-let meta: MetaMap = {};
+const meta: MetaMap = {};
 /** 非表示（グレーアウト）にしている項目。空なら全部表示 */
 const hidden = { channel: new Set<string>(), category: new Set<string>() };
 type Axis = keyof typeof hidden;
@@ -99,7 +99,7 @@ async function load(files: FileList | File[]): Promise<void> {
         sources.set(f.name, parseHistory(json, f.name));
         history = mergeHistories(...sources.values()); // 重複（同一動画・同一時刻）は先に読んだファイルに付く
       }
-      else meta = json as MetaMap;
+      else { Object.assign(meta, json as MetaMap); metaRev++; } // 手動で読み込んだ meta.json は取り込み済みの分に重ねる
     } catch (err) {
       $("msg").textContent = `${f.name}: ${(err as Error).message}`;
       return;
@@ -111,18 +111,25 @@ async function load(files: FileList | File[]): Promise<void> {
 
 let fetchNote = "";
 
+let rev = 0; // サーバーから取り込み済みの rev（差分取得用）
+let metaRev = 0; // meta が更新されるたびに増える。一覧のキャッシュ無効化に使う
+let polling = false;
+let dirty = false; // ポーリング中に追加の取得を依頼したとき、ループが終わらないようにする
+
+/** rev より新しい行だけ取り込む（毎回全件は取らない） */
+async function pull(): Promise<void> {
+  const r = (await (await fetch(`/api/meta/since?rev=${rev}`)).json()) as { rev: number; rows: MetaMap };
+  if (r.rev !== rev) metaRev++;
+  rev = r.rev;
+  Object.assign(meta, r.rows);
+}
+
 /**
  * サーバー(SQLite + .env の API キー)からメタ情報を取り込む。
  * 保存済みの分は先に差分取得で反映し、キーがあれば未取得の分をバックグラウンド取得して、進捗に応じて再描画する。
+ * ポーリングは 1 本だけ。取得中に追加のファイルを読み込んだ場合は、サーバー側のキューに積んで同じループで追う。
  */
 async function startBackgroundFetch(h: HistoryEntry[]): Promise<void> {
-  let rev = 0;
-  /** rev より新しい行だけ取り込む（毎回全件は取らない） */
-  const pull = async () => {
-    const r = (await (await fetch(`/api/meta/since?rev=${rev}`)).json()) as { rev: number; rows: MetaMap };
-    rev = r.rev;
-    meta = { ...meta, ...r.rows };
-  };
   try {
     await pull(); // 保存済みの分
     fetchNote = "";
@@ -134,13 +141,20 @@ async function startBackgroundFetch(h: HistoryEntry[]): Promise<void> {
       return render();
     }
     await fetch("/api/meta/start", { method: "POST", body: JSON.stringify({ ids }) });
-    for (;;) {
-      const st = (await (await fetch("/api/meta/status")).json()) as { running: boolean; done: number; total: number; error: string | null };
-      await pull();
-      fetchNote = st.error ? `メタ情報の取得に失敗: ${st.error}` : st.running ? `メタ情報を取得中… ${st.done} / ${st.total}` : "";
-      render();
-      if (!st.running) return;
-      await new Promise((r) => setTimeout(r, 2000));
+    if (polling) { dirty = true; return; }
+    polling = true;
+    try {
+      for (;;) {
+        const st = (await (await fetch("/api/meta/status")).json()) as { running: boolean; done: number; total: number; error: string | null };
+        await pull();
+        fetchNote = st.error ? `メタ情報の取得に失敗: ${st.error}` : st.running ? `メタ情報を取得中… ${st.done} / ${st.total}` : "";
+        render();
+        if (!st.running && !dirty) return;
+        dirty = false;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    } finally {
+      polling = false;
     }
   } catch {
     fetchNote = ""; // API が無い環境（静的ビルドなど）では手動読込にフォールバック
@@ -158,7 +172,7 @@ function renderUnavailable(h: HistoryEntry[]): void {
   const rows = listUnavailable(h, meta);
   const details = $("unavailDetails");
   details.hidden = rows.length === 0;
-  const key = `${rows.length}|${h.length}|${unavailSort.key}|${unavailSort.dir}`;
+  const key = `${rows.length}|${h.length}|${metaRev}|${unavailSort.key}|${unavailSort.dir}`;
   if (rows.length === 0 || key === unavailKey) return; // 取得中の再描画で開閉状態やスクロールを乱さない
   unavailKey = key;
   const withTitle = rows.filter((r) => r.title).length;

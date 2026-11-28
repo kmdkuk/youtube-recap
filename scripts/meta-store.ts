@@ -14,6 +14,9 @@ export interface MetaRow {
 }
 
 const CHUNK = 500; // SQLite の変数上限に収める
+/** 取得不可（削除・非公開など）と判定した動画を、これだけ経ったら再確認する */
+export const RECHECK_AFTER_SEC = 30 * 24 * 3600;
+const nowSec = () => Math.floor(Date.now() / 1000);
 
 /**
  * 動画メタ情報の SQLite ストア。動画 ID を主キーにして、変更した行だけを書く。
@@ -34,10 +37,16 @@ export class MetaStore {
         category_id TEXT NOT NULL,
         channel TEXT NOT NULL,
         unavailable INTEGER NOT NULL DEFAULT 0,
-        rev INTEGER NOT NULL
+        rev INTEGER NOT NULL,
+        checked_at INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS videos_rev ON videos (rev);
     `);
+    // 旧スキーマ（checked_at なし）からの移行。最終確認時刻は不明なので、移行時刻を入れる（直ちに再確認させない）
+    const cols = this.db.prepare("PRAGMA table_info(videos)").all().map((r) => String(r.name));
+    if (!cols.includes("checked_at")) {
+      this.db.exec(`ALTER TABLE videos ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0; UPDATE videos SET checked_at = ${nowSec()};`);
+    }
   }
 
   count(): number {
@@ -48,28 +57,34 @@ export class MetaStore {
     return Number(this.db.prepare("SELECT COALESCE(MAX(rev), 0) AS r FROM videos").get()?.r ?? 0);
   }
 
-  /** ids のうち未保存のもの（取得不可として保存済みのものは含まない） */
-  missing(ids: string[]): string[] {
+  /**
+   * ids のうち取得が必要なもの。未保存の動画と、取得不可と判定してから recheckAfterSec 以上経った動画。
+   * （取得不可でも期間内なら再取得しない）
+   */
+  missing(ids: string[], now = nowSec(), recheckAfterSec = RECHECK_AFTER_SEC): string[] {
     const known = new Set<string>();
     for (let i = 0; i < ids.length; i += CHUNK) {
       const part = ids.slice(i, i + CHUNK);
-      const rows = this.db.prepare(`SELECT id FROM videos WHERE id IN (${part.map(() => "?").join(",")})`).all(...part);
-      for (const r of rows) known.add(String(r.id));
+      const rows = this.db.prepare(`SELECT id, unavailable, checked_at FROM videos WHERE id IN (${part.map(() => "?").join(",")})`).all(...part);
+      for (const r of rows) {
+        const stale = Number(r.unavailable) === 1 && Number(r.checked_at) <= now - recheckAfterSec;
+        if (!stale) known.add(String(r.id));
+      }
     }
     return ids.filter((id) => !known.has(id));
   }
 
   /** 1 トランザクションで保存し、このバッチの rev を返す */
-  upsert(rows: MetaRow[]): number {
+  upsert(rows: MetaRow[], now = nowSec()): number {
     const rev = this.maxRev() + 1;
     const stmt = this.db.prepare(
-      `INSERT INTO videos (id, duration, category_id, channel, unavailable, rev) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO videos (id, duration, category_id, channel, unavailable, rev, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET duration = excluded.duration, category_id = excluded.category_id,
-         channel = excluded.channel, unavailable = excluded.unavailable, rev = excluded.rev`,
+         channel = excluded.channel, unavailable = excluded.unavailable, rev = excluded.rev, checked_at = excluded.checked_at`,
     );
     this.db.exec("BEGIN");
     try {
-      for (const r of rows) stmt.run(r.id, r.durationSec, r.categoryId, r.channelTitle, r.unavailable ? 1 : 0, rev);
+      for (const r of rows) stmt.run(r.id, r.durationSec, r.categoryId, r.channelTitle, r.unavailable ? 1 : 0, rev, now);
       this.db.exec("COMMIT");
     } catch (e) {
       this.db.exec("ROLLBACK");

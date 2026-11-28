@@ -4,8 +4,12 @@ import type { HistoryEntry, MetaMap, WatchedItem } from "./types";
 /**
  * 視聴時間の上限推定。
  * 「開いた動画を全編見た」と仮定しつつ、次の動画を開くまでの時間で打ち切る。
+ * 長さが 0 の動画（ライブ配信など）は、次の動画までの間隔（最大 LIVE_CAP_SEC）で推定する。
  * entries は時刻昇順であること。
  */
+/** 長さが 0（ライブ配信・プレミア公開など）の動画は、次の動画までの間隔で推定し、この秒数で打ち切る */
+export const LIVE_CAP_SEC = 3 * 3600;
+
 export function estimateWatchTimes(entries: HistoryEntry[], meta: MetaMap): WatchedItem[] {
   return entries.map((e, i) => {
     const m = meta[e.videoId];
@@ -13,11 +17,9 @@ export function estimateWatchTimes(entries: HistoryEntry[], meta: MetaMap): Watc
     const next = entries[i + 1];
     let watchSec: number | null = null;
     if (usable) {
-      watchSec = usable.durationSec;
-      if (next) {
-        const gap = (next.time.getTime() - e.time.getTime()) / 1000;
-        watchSec = Math.min(watchSec, Math.max(gap, 0));
-      }
+      const gap = next ? Math.max((next.time.getTime() - e.time.getTime()) / 1000, 0) : null;
+      if (usable.durationSec > 0) watchSec = gap === null ? usable.durationSec : Math.min(usable.durationSec, gap);
+      else if (gap !== null) watchSec = Math.min(gap, LIVE_CAP_SEC); // 長さ不明（ライブ等）。0 時間とは扱わない
     }
     return { ...e, watchSec, category: usable ? categoryName(usable.categoryId, usable.categoryTitle) : "(不明)" };
   });
@@ -104,8 +106,13 @@ export function stackSeries(
     row[k] = (row[k] ?? 0) + (it.watchSec ?? 0) / 3600;
     acc.set(t, row);
   }
-  const times = uni.map((i) => bucketStart(i.time, bucket).getTime());
-  const [t0, t1] = [Math.min(...times), Math.max(...times)];
+  // 件数が多いと Math.min(...) は引数の上限を超えるため、ループで求める
+  let t0 = Infinity, t1 = -Infinity;
+  for (const i of uni) {
+    const t = bucketStart(i.time, bucket).getTime();
+    if (t < t0) t0 = t;
+    if (t > t1) t1 = t;
+  }
   const rows: StackData["rows"] = [];
   for (let d = new Date(t0); d.getTime() <= t1; d = nextBucket(d, bucket)) {
     const v = acc.get(d.getTime()) ?? {};
