@@ -1,0 +1,37 @@
+{
+  "name": "youtube-recap",
+  "version": "1.0.0",
+  "description": "Visualize YouTube watch history (Google Takeout) in the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "fetch-meta": "tsx --env-file-if-exists=.env scripts/fetch-meta.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kmdkuk/youtube-recap.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/kmdkuk/youtube-recap/issues"
+  },
+  "homepage": "https://github.com/kmdkuk/youtube-recap#readme",
+  "dependencies": {
+    "d3": "^7.9.2"
+  },
+  "devDependencies": {
+    "@types/d3": "^7.4.3",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.5"
+  }
+}
