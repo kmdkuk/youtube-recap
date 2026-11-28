@@ -233,7 +233,8 @@ $("unavailTable").addEventListener("click", (e) => {
 });
 
 /** 一覧に出す件数。「もっと見る」で増やせる */
-const limits: Record<Axis, number> = { channel: 15, category: 20 };
+const DEFAULT_LIMIT: Record<Axis, number> = { channel: 15, category: 20 };
+const limits: Record<Axis, number> = { ...DEFAULT_LIMIT };
 const STEP: Record<Axis, number> = { channel: 15, category: 10 };
 const MAX_ROWS = 500; // 描画が重くならないための上限
 
@@ -245,7 +246,7 @@ function renderMore(axis: Axis, id: string, shown: number, total: number): void 
     btns.push(`<button data-more="${axis}" data-n="${STEP[axis]}">もっと見る（+${Math.min(STEP[axis], cap - shown)}）</button>`);
     btns.push(`<button data-more="${axis}" data-n="all">すべて表示</button>`);
   }
-  if (shown > (axis === "channel" ? 15 : 20)) btns.push(`<button data-more="${axis}" data-n="reset">折りたたむ</button>`);
+  if (shown > DEFAULT_LIMIT[axis]) btns.push(`<button data-more="${axis}" data-n="reset">折りたたむ</button>`);
   el.innerHTML = total === 0 ? "" : `<span class="note">${shown} / ${total.toLocaleString()} 件${total > MAX_ROWS ? `（表示は最大 ${MAX_ROWS} 件）` : ""}</span> ${btns.join(" ")}`;
 }
 document.addEventListener("click", (e) => {
@@ -253,9 +254,12 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const axis = b.dataset.more as Axis;
   const n = b.dataset.n!;
-  limits[axis] = n === "all" ? MAX_ROWS : n === "reset" ? (axis === "channel" ? 15 : 20) : limits[axis] + Number(n);
+  limits[axis] = n === "all" ? MAX_ROWS : n === "reset" ? DEFAULT_LIMIT[axis] : limits[axis] + Number(n);
   render();
 });
+
+/** 推移グラフで現在選んでいる軸（チャンネル別／カテゴリ別） */
+const stackAxis = (): Axis => ($<HTMLSelectElement>("stackBy").value === "category" ? "category" : "channel");
 
 const inView = (i: WatchedItem): boolean =>
   (view.source === "all" || i.source === view.source) && (view.year === "all" || i.time.getFullYear() === view.year);
@@ -374,7 +378,6 @@ function render(): void {
   $("calMode").onchange = drawCal;
   drawCal();
 
-  const stackAxis = (): Axis => ($<HTMLSelectElement>("stackBy").value === "category" ? "category" : "channel");
   const drawStackChart = () => {
     const axis = stackAxis();
     const bucket = $<HTMLSelectElement>("stackBucket").value as Bucket;
@@ -406,7 +409,7 @@ function render(): void {
 $("result").addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
   if (!btn) return;
-  const axis = btn.dataset.axis === "stack" ? ($<HTMLSelectElement>("stackBy").value === "category" ? "category" : "channel") : (btn.dataset.axis as Axis);
+  const axis = btn.dataset.axis === "stack" ? stackAxis() : (btn.dataset.axis as Axis);
   setAll(axis, btn.dataset.act === "on");
 });
 
