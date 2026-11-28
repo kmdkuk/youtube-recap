@@ -18,3 +18,8 @@ button, select { font:inherit; }
 .filters button { border:1px solid var(--muted); background:var(--card); color:var(--fg); border-radius:999px; padding:2px 10px; cursor:pointer; }
 .btns button { font-size:.75rem; margin-left:4px; border:1px solid var(--muted); background:var(--card); color:var(--fg); border-radius:6px; padding:1px 8px; cursor:pointer; }
 .legend span { transition: opacity .3s; user-select:none; }
+.tablewrap { max-height:360px; overflow:auto; margin-top:8px; }
+table { border-collapse:collapse; font-size:.8rem; width:100%; }
+th,td { text-align:left; padding:3px 8px; border-bottom:1px solid rgba(128,128,128,.25); }
+th { position:sticky; top:0; background:var(--bg); }
+#unavailDetails summary { cursor:pointer; }

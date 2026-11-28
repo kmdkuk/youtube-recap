@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries } from "./estimate";
 import { categoryName } from "./categories";
+import { listUnavailable } from "./unavailable";
 import { extractVideoId, mergeHistories, parseHistory } from "./parse";
 import type { HistoryEntry, MetaMap } from "./types";
 
@@ -77,5 +78,19 @@ describe("categoryName", () => {
     expect(categoryName("29", "29")).toBe("非営利団体と社会活動");
     expect(categoryName("20", "ゲーム")).toBe("ゲーム");
     expect(categoryName("999", "")).toBe("999");
+  });
+});
+
+describe("listUnavailable", () => {
+  it("手がかり付きで新しい順に返す", () => {
+    const m: MetaMap = { x: { durationSec: 0, categoryId: "", categoryTitle: "", channelTitle: "", unavailable: true } };
+    const h: HistoryEntry[] = [
+      { videoId: "x", title: "https://www.youtube.com/watch?v=x", channel: "(不明)", time: new Date("2024-01-01") },
+      { videoId: "x", title: "foo", channel: "ch", time: new Date("2024-02-01") },
+      { videoId: "a", title: "ok", channel: "c", time: new Date("2024-03-01") },
+    ];
+    const r = listUnavailable(h, m);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ videoId: "x", count: 2, title: "foo", channel: "ch" });
   });
 });

@@ -1,6 +1,7 @@
 import "./style.css";
 import { drawBars, drawCalendar, drawHeatmap, drawStack } from "./charts";
 import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries, sumBy, type Bucket } from "./lib/estimate";
+import { listUnavailable } from "./lib/unavailable";
 import { mergeHistories, parseHistory } from "./lib/parse";
 import type { HistoryEntry, MetaMap, WatchedItem } from "./lib/types";
 
@@ -18,6 +19,10 @@ app.innerHTML = `
     <div id="filters" class="filters"></div>
     <div class="stats" id="stats"></div>
     <p class="note" id="unavail"></p>
+    <details id="unavailDetails" hidden>
+      <summary class="note" id="unavailSum"></summary>
+      <div id="unavailTable" class="tablewrap"></div>
+    </details>
     <h2>年間カレンダー
       <select id="calYear"></select>
       <select id="calMode"><option value="count">動画数</option><option value="hours">推定視聴時間</option></select>
@@ -114,6 +119,33 @@ async function startBackgroundFetch(h: HistoryEntry[]): Promise<void> {
   }
 }
 
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+let unavailKey = "";
+
+/** 取得できなかった動画の一覧（履歴に残っているタイトル・チャンネルと、探すためのリンク付き） */
+function renderUnavailable(h: HistoryEntry[]): void {
+  const rows = listUnavailable(h, meta);
+  const details = $("unavailDetails");
+  details.hidden = rows.length === 0;
+  const key = `${rows.length}|${h.length}`;
+  if (rows.length === 0 || key === unavailKey) return; // 取得中の再描画で開閉状態やスクロールを乱さない
+  unavailKey = key;
+  const withTitle = rows.filter((r) => r.title).length;
+  const withChannel = rows.filter((r) => r.channel).length;
+  const pct = (n: number) => ((n / rows.length) * 100).toFixed(0);
+  $("unavailSum").textContent = `一覧を開く（履歴にタイトルが残っている: ${withTitle} 本 (${pct(withTitle)}%)、チャンネル名が残っている: ${withChannel} 本 (${pct(withChannel)}%)）`;
+  const LIMIT = 500;
+  const body = rows.slice(0, LIMIT).map((r) => {
+    const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(r.videoId)}`;
+    const wayback = `https://web.archive.org/web/2/${watch}`;
+    const ch = r.channel ? (r.channelUrl ? `<a href="${esc(r.channelUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.channel)}</a>` : esc(r.channel)) : "—";
+    return `<tr><td>${r.lastTime.toLocaleDateString("ja-JP")}</td><td>${r.count}</td><td>${r.title ? esc(r.title) : "—"}</td><td>${ch}</td>`
+      + `<td><a href="${watch}" target="_blank" rel="noopener noreferrer">YouTube</a> · <a href="${wayback}" target="_blank" rel="noopener noreferrer">Wayback</a></td></tr>`;
+  }).join("");
+  $("unavailTable").innerHTML = `<table><thead><tr><th>最終視聴</th><th>回数</th><th>タイトル</th><th>チャンネル</th><th>探す</th></tr></thead><tbody>${body}</tbody></table>`
+    + (rows.length > LIMIT ? `<p class="note">新しい順に ${LIMIT} 件まで表示（全 ${rows.length} 件）。</p>` : "");
+}
+
 function render(): void {
   if (!history) return;
   const all = estimateWatchTimes(history, meta);
@@ -142,6 +174,8 @@ function render(): void {
   $("unavail").textContent = nUnavail
     ? `※ 削除・非公開などで情報を取得できなかった動画: ${nUnavail.toLocaleString()} 本（${((nUnavail / ids.size) * 100).toFixed(1)}%）。視聴時間・カテゴリの集計には含まれません。`
     : "";
+
+  renderUnavailable(history);
 
   const years = [...new Set(all.map((i) => i.time.getFullYear()))].sort((a, b) => b - a);
   const yearSel = $<HTMLSelectElement>("calYear");
