@@ -11,6 +11,8 @@ export interface VideoMeta {
   categoryId: string;
   categoryTitle: string;
   channelTitle: string;
+  /** 削除・非公開などで API が返さなかった動画（再取得を避けるための印） */
+  unavailable?: boolean;
 }
 
 export type MetaMap = Record<string, VideoMeta>;

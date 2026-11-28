@@ -64,6 +64,10 @@ export async function fetchMeta({ ids, key, cachePath, onProgress }: FetchOption
         channelTitle: v.snippet.channelTitle,
       };
     }
+    // API が返さなかった ID（削除・非公開）は印を付けて保存し、次回以降の再取得を避ける
+    for (const id of todo.slice(i, i + 50)) {
+      meta[id] ??= { durationSec: 0, categoryId: "", categoryTitle: "", channelTitle: "", unavailable: true };
+    }
     mkdirSync(dirname(cachePath), { recursive: true });
     writeFileSync(cachePath, JSON.stringify(meta));
     onProgress?.(Math.min(i + 50, todo.length), todo.length);

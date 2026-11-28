@@ -8,16 +8,17 @@ import type { HistoryEntry, MetaMap, WatchedItem } from "./types";
 export function estimateWatchTimes(entries: HistoryEntry[], meta: MetaMap): WatchedItem[] {
   return entries.map((e, i) => {
     const m = meta[e.videoId];
+    const usable = m && !m.unavailable ? m : undefined;
     const next = entries[i + 1];
     let watchSec: number | null = null;
-    if (m) {
-      watchSec = m.durationSec;
+    if (usable) {
+      watchSec = usable.durationSec;
       if (next) {
         const gap = (next.time.getTime() - e.time.getTime()) / 1000;
         watchSec = Math.min(watchSec, Math.max(gap, 0));
       }
     }
-    return { ...e, watchSec, category: m?.categoryTitle ?? "(不明)" };
+    return { ...e, watchSec, category: usable?.categoryTitle ?? "(不明)" };
   });
 }
 

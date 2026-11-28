@@ -15,6 +15,12 @@ describe("estimateWatchTimes", () => {
     expect(r[0]!.watchSec).toBe(300);
     expect(r[1]!.watchSec).toBe(600);
   });
+  it("unavailable な動画は null 扱い", () => {
+    const m: MetaMap = { x: { durationSec: 0, categoryId: "", categoryTitle: "", channelTitle: "", unavailable: true } };
+    const [r] = estimateWatchTimes([e("x", "2024-01-01T00:00:00Z")], m);
+    expect(r!.watchSec).toBeNull();
+    expect(r!.category).toBe("(不明)");
+  });
   it("メタ情報が無ければ null", () => {
     expect(estimateWatchTimes([e("x", "2024-01-01T00:00:00Z")], meta)[0]!.watchSec).toBeNull();
   });
