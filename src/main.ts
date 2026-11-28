@@ -136,6 +136,19 @@ function renderUnavailable(h: HistoryEntry[]): void {
   $("unavailSum").textContent = `一覧を開く（履歴にタイトルが残っている: ${withTitle} 本 (${pct(withTitle)}%)、チャンネル名が残っている: ${withChannel} 本 (${pct(withChannel)}%)）`;
   const LIMIT = 500;
   const gap = (s: number) => (s < 90 ? `${Math.round(s)}秒` : s < 5400 ? `${Math.round(s / 60)}分` : s < 129600 ? `${Math.round(s / 3600)}時間` : `${Math.round(s / 86400)}日`);
+  const dur = (s: number) => (s < 60 ? `${Math.round(s)}秒` : s < 3600 ? `${Math.floor(s / 60)}分${String(Math.round(s % 60)).padStart(2, "0")}秒` : `${Math.floor(s / 3600)}時間${Math.round((s % 3600) / 60)}分`);
+  const LONG = 3 * 3600; // これ以上空いていると長さの推測は当てにならない
+  const est = (r: (typeof rows)[number]) => {
+    const e = r.estimate;
+    if (e.upperSec === null) return "—";
+    if (e.upperSec > LONG) return `<span class="note">3時間以上空き（不明）</span>`;
+    const main = e.chained && e.fromPrevEndSec !== null ? e.fromPrevEndSec : e.upperSec;
+    const sub = [
+      e.chained && e.fromPrevEndSec !== null ? "連続再生っぽい" : `上限 ${dur(e.upperSec)}`,
+      e.chained || e.fromPrevEndSec === null ? "" : `前の終了から ${dur(e.fromPrevEndSec)}`,
+    ].filter(Boolean).join(" / ");
+    return `<div>${e.chained && e.fromPrevEndSec !== null ? "約" : "最大"} ${dur(main)}</div><div class="note">${sub}</div>`;
+  };
   const near = (n: Neighbor | null, dir: "前" | "後") =>
     n
       ? `<div>${n.title ? esc(n.title) : `<span class="note">（タイトル不明）</span>`}</div><div class="note">${n.channel ? esc(n.channel) + " · " : ""}${gap(n.gapSec)}${dir}</div>`
@@ -144,10 +157,10 @@ function renderUnavailable(h: HistoryEntry[]): void {
     const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(r.videoId)}`;
     const wayback = `https://web.archive.org/web/2/${watch}`;
     const ch = r.channel ? (r.channelUrl ? `<a href="${esc(r.channelUrl)}" target="_blank" rel="noopener noreferrer">${esc(r.channel)}</a>` : esc(r.channel)) : "—";
-    return `<tr><td>${r.lastTime.toLocaleDateString("ja-JP")}</td><td>${r.count}</td><td>${r.title ? esc(r.title) : "—"}</td><td>${ch}</td><td>${near(r.prev, "前")}</td><td>${near(r.next, "後")}</td>`
+    return `<tr><td>${r.lastTime.toLocaleDateString("ja-JP")}</td><td>${r.count}</td><td>${r.title ? esc(r.title) : "—"}</td><td>${ch}</td><td>${near(r.prev, "前")}</td><td>${near(r.next, "後")}</td><td>${est(r)}</td>`
       + `<td><a href="${watch}" target="_blank" rel="noopener noreferrer">YouTube</a> · <a href="${wayback}" target="_blank" rel="noopener noreferrer">Wayback</a></td></tr>`;
   }).join("");
-  $("unavailTable").innerHTML = `<table><thead><tr><th>最終視聴</th><th>回数</th><th>タイトル</th><th>チャンネル</th><th>直前に見た動画</th><th>直後に見た動画</th><th>探す</th></tr></thead><tbody>${body}</tbody></table>`
+  $("unavailTable").innerHTML = `<table><thead><tr><th>最終視聴</th><th>回数</th><th>タイトル</th><th>チャンネル</th><th>直前に見た動画</th><th>直後に見た動画</th><th title="直前の視聴時刻＋動画の長さ（連続再生なら終了時刻）と、直後の視聴時刻の差から推測。長時間空いていると当てになりません">推定の長さ</th><th>探す</th></tr></thead><tbody>${body}</tbody></table>`
     + (rows.length > LIMIT ? `<p class="note">新しい順に ${LIMIT} 件まで表示（全 ${rows.length} 件）。</p>` : "");
 }
 

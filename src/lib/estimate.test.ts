@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries } from "./estimate";
 import { categoryName } from "./categories";
-import { listUnavailable } from "./unavailable";
+import { estimateLength, listUnavailable } from "./unavailable";
 import { extractVideoId, mergeHistories, parseHistory } from "./parse";
 import type { HistoryEntry, MetaMap } from "./types";
 
@@ -94,5 +94,29 @@ describe("listUnavailable", () => {
     expect(r[0]).toMatchObject({ videoId: "x", count: 2, title: "foo", channel: "ch" });
     expect(r[0]!.prev).toMatchObject({ videoId: "x" }); // 直前の視聴（ここでは同じ動画の 1 月分）
     expect(r[0]!.next).toMatchObject({ videoId: "a", title: "ok", channel: "c" });
+  });
+});
+
+describe("estimateLength", () => {
+  it("直前の終了予定と直後の開始から長さを推測する", () => {
+    const t = (iso: string) => new Date(iso);
+    const r = estimateLength({
+      lastTime: t("2024-01-01T00:10:00Z"),
+      prev: { videoId: "p", title: null, channel: null, gapSec: 600, time: t("2024-01-01T00:00:00Z"), durationSec: 600 },
+      next: { videoId: "n", title: null, channel: null, gapSec: 300, time: t("2024-01-01T00:15:00Z"), durationSec: null },
+    });
+    expect(r.upperSec).toBe(300);
+    expect(r.fromPrevEndSec).toBe(300);
+    expect(r.chained).toBe(true);
+  });
+  it("直前を途中離脱していれば fromPrevEnd は null", () => {
+    const t = (iso: string) => new Date(iso);
+    const r = estimateLength({
+      lastTime: t("2024-01-01T00:05:00Z"),
+      prev: { videoId: "p", title: null, channel: null, gapSec: 300, time: t("2024-01-01T00:00:00Z"), durationSec: 3600 },
+      next: { videoId: "n", title: null, channel: null, gapSec: 300, time: t("2024-01-01T00:10:00Z"), durationSec: null },
+    });
+    expect(r.fromPrevEndSec).toBeNull();
+    expect(r.chained).toBe(false);
   });
 });
