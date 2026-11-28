@@ -13,7 +13,7 @@
     "type": "git",
     "url": "git+https://github.com/kmdkuk/youtube-recap.git"
   },
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "bugs": {
     "url": "https://github.com/kmdkuk/youtube-recap/issues"
@@ -30,5 +30,8 @@
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
-  "private": true
+  "private": true,
+  "engines": {
+    "node": ">=22.5"
+  }
 }
