@@ -17,6 +17,7 @@ app.innerHTML = `
   <div id="result" hidden>
     <div id="filters" class="filters"></div>
     <div class="stats" id="stats"></div>
+    <p class="note" id="unavail"></p>
     <h2>年間カレンダー
       <select id="calYear"></select>
       <select id="calMode"><option value="count">動画数</option><option value="hours">推定視聴時間</option></select>
@@ -134,6 +135,13 @@ function render(): void {
     ["推定総視聴時間（上限）", `${hours.toFixed(1)} h`],
     ["メタ情報あり", `${known.length.toLocaleString()} / ${items.length.toLocaleString()}`],
   ].map(([k, v]) => `<div class="stat">${k}<b>${v}</b></div>`).join("");
+
+  // 削除・非公開などで取得できなかった動画（重複を除いた動画数ベース。絞り込みの影響は受けない）
+  const ids = new Set(history.map((e) => e.videoId));
+  const nUnavail = [...ids].filter((id) => meta[id]?.unavailable).length;
+  $("unavail").textContent = nUnavail
+    ? `※ 削除・非公開などで情報を取得できなかった動画: ${nUnavail.toLocaleString()} 本（${((nUnavail / ids.size) * 100).toFixed(1)}%）。視聴時間・カテゴリの集計には含まれません。`
+    : "";
 
   const years = [...new Set(all.map((i) => i.time.getFullYear()))].sort((a, b) => b - a);
   const yearSel = $<HTMLSelectElement>("calYear");
