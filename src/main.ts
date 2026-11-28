@@ -121,7 +121,7 @@ async function startBackgroundFetch(h: HistoryEntry[]): Promise<void> {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 let unavailKey = "";
-type SortKey = "time" | "count" | "length";
+type SortKey = "time" | "count" | "length" | "title" | "channel";
 let unavailSort: { key: SortKey; dir: 1 | -1 } = { key: "time", dir: -1 };
 
 /** 取得できなかった動画の一覧（履歴に残っているタイトル・チャンネルと、探すためのリンク付き） */
@@ -156,11 +156,16 @@ function renderUnavailable(h: HistoryEntry[]): void {
       : "—";
   // 並べ替え。推定の長さが不明な行は、昇順・降順どちらでも末尾に置く
   const val = (r: (typeof rows)[number]): number | null =>
-    unavailSort.key === "time" ? r.lastTime.getTime() : unavailSort.key === "count" ? r.count : estimateKey(r.estimate);
+    unavailSort.key === "time" ? r.lastTime.getTime()
+      : unavailSort.key === "count" ? r.count
+      : unavailSort.key === "title" ? (r.title ? 1 : 0) // 履歴に残っている(1)かどうか
+      : unavailSort.key === "channel" ? (r.channel ? 1 : 0)
+      : estimateKey(r.estimate);
   rows.sort((a, b) => {
     const [x, y] = [val(a), val(b)];
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
-    return (x - y) * unavailSort.dir;
+    // 同値のときは新しい視聴を上に（「残っている」でまとめた中も新しい順になる）
+    return (x - y) * unavailSort.dir || b.lastTime.getTime() - a.lastTime.getTime();
   });
   const th = (k: SortKey, label: string, title = "") =>
     `<th class="sortable" data-sort="${k}"${title ? ` title="${title}"` : ""}>${label}${unavailSort.key === k ? (unavailSort.dir === 1 ? " ▲" : " ▼") : ""}</th>`;
@@ -171,7 +176,7 @@ function renderUnavailable(h: HistoryEntry[]): void {
     return `<tr><td>${r.lastTime.toLocaleDateString("ja-JP")}</td><td>${r.count}</td><td>${r.title ? esc(r.title) : "—"}</td><td>${ch}</td><td>${near(r.prev, "前")}</td><td>${near(r.next, "後")}</td><td>${est(r)}</td>`
       + `<td><a href="${watch}" target="_blank" rel="noopener noreferrer">YouTube</a> · <a href="${wayback}" target="_blank" rel="noopener noreferrer">Wayback</a></td></tr>`;
   }).join("");
-  $("unavailTable").innerHTML = `<table><thead><tr>${th("time", "最終視聴")}${th("count", "回数")}<th>タイトル</th><th>チャンネル</th><th>直前に見た動画</th><th>直後に見た動画</th>${th("length", "推定の長さ", "直前の視聴時刻＋動画の長さ（連続再生なら終了時刻）と、直後の視聴時刻の差から推測。長時間空いていると当てになりません")}<th>探す</th></tr></thead><tbody>${body}</tbody></table>`
+  $("unavailTable").innerHTML = `<table><thead><tr>${th("time", "最終視聴")}${th("count", "回数")}${th("title", "タイトル", "履歴に残っているものを上に（もう一度押すと残っていないものを上に）")}${th("channel", "チャンネル", "履歴に残っているものを上に（もう一度押すと残っていないものを上に）")}<th>直前に見た動画</th><th>直後に見た動画</th>${th("length", "推定の長さ", "直前の視聴時刻＋動画の長さ（連続再生なら終了時刻）と、直後の視聴時刻の差から推測。長時間空いていると当てになりません")}<th>探す</th></tr></thead><tbody>${body}</tbody></table>`
     + (rows.length > LIMIT ? `<p class="note">新しい順に ${LIMIT} 件まで表示（全 ${rows.length} 件）。</p>` : "");
 }
 
