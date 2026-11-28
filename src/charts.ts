@@ -22,15 +22,25 @@ export function drawHeatmap(el: HTMLElement, grid: number[][], unit: string): vo
   });
 }
 
-export function drawBars(el: HTMLElement, data: { key: string; hours: number }[], topN = 15): void {
+export interface Select {
+  selected?: string;
+  onSelect?: (key: string) => void;
+}
+
+export function drawBars(el: HTMLElement, data: { key: string; hours: number }[], topN = 15, sel: Select = {}): void {
   const rows = data.slice(0, topN);
   const rowH = 24, left = 200, w = 720, h = rows.length * rowH + 8;
   const x = d3.scaleLinear().domain([0, d3.max(rows, (d) => d.hours) ?? 1]).range([0, w - left - 70]);
   const svg = d3.select(el).html("").append("svg").attr("viewBox", `0 0 ${w} ${h}`).attr("width", "100%");
-  const g = svg.selectAll("g").data(rows).join("g").attr("transform", (_, i) => `translate(0,${i * rowH + 4})`);
+  const g = svg.selectAll("g").data(rows).join("g").attr("transform", (_, i) => `translate(0,${i * rowH + 4})`)
+    .style("cursor", "pointer").on("click", (_, d) => sel.onSelect?.(d.key));
+  g.append("rect").attr("x", 0).attr("width", w).attr("height", rowH - 2).attr("fill", "transparent"); // クリック領域
   g.append("text").attr("class", "bar-label").attr("x", left - 6).attr("y", 14).attr("text-anchor", "end")
+    .style("font-weight", (d) => (d.key === sel.selected ? "700" : "400"))
     .text((d) => (d.key.length > 24 ? d.key.slice(0, 23) + "…" : d.key));
-  g.append("rect").attr("x", left).attr("height", rowH - 6).attr("rx", 3).attr("fill", "#d9381e").attr("width", (d) => x(d.hours));
+  g.append("rect").attr("x", left).attr("height", rowH - 6).attr("rx", 3).attr("fill", "#d9381e")
+    .attr("width", (d) => x(d.hours))
+    .style("stroke", (d) => (d.key === sel.selected ? "var(--fg)" : "none")).style("stroke-width", 2);
   g.append("text").attr("class", "bar-label").attr("x", (d) => left + x(d.hours) + 6).attr("y", 14)
     .text((d) => `${d.hours.toFixed(1)} h`);
 }
@@ -64,24 +74,44 @@ export function drawCalendar(el: HTMLElement, totals: Map<string, number>, year:
     .attr("x", 0).attr("y", (_, i) => top + i * (cell + gap) + cell - 2).text((d) => d);
 }
 
-/** 期間ごとの視聴時間の積み上げエリア（チャンネル別・カテゴリ別の遷移） */
-export function drawStack(el: HTMLElement, data: { keys: string[]; rows: Record<string, number | Date>[] }): void {
+/** 期間ごとの視聴時間の積み上げ棒グラフ（チャンネル別・カテゴリ別の遷移）。区切り線付き・クリックで絞り込み。 */
+export function drawStack(
+  el: HTMLElement,
+  data: { keys: string[]; rows: Record<string, number | Date>[] },
+  sel: Select = {},
+): void {
   el.innerHTML = "";
   if (data.rows.length === 0) { el.textContent = "メタ情報の取得後に表示されます。"; return; }
-  const w = 720, h = 280, m = { l: 40, r: 10, t: 10, b: 24 };
+  const w = 720, h = 300, m = { l: 40, r: 10, t: 10, b: 24 };
   const colors = d3.scaleOrdinal<string>().domain(data.keys).range([...d3.schemeTableau10.slice(0, 8), "#9aa0a6"]);
+  const clickable = (k: string) => k !== "その他" && !!sel.onSelect;
   const stackFn = d3.stack<Record<string, number | Date>>().keys(data.keys).value((d, k) => d[k] as number);
   const series = stackFn(data.rows);
-  const x = d3.scaleTime().domain(d3.extent(data.rows, (d) => d.date as Date) as [Date, Date]).range([m.l, w - m.r]);
+  const bw = (w - m.l - m.r) / data.rows.length;
+  const gap = bw >= 6 ? 1 : 0;
+  const x = d3.scaleTime().domain(d3.extent(data.rows, (d) => d.date as Date) as [Date, Date]).range([m.l, w - m.r - bw]);
   const y = d3.scaleLinear().domain([0, d3.max(series, (s) => d3.max(s, (d) => d[1])) || 1]).nice().range([h - m.b, m.t]);
+
   const legend = d3.select(el).append("div").attr("class", "legend");
   legend.selectAll("span").data(data.keys).join("span")
-    .html((k) => `<i style="background:${colors(k)}"></i>${k}`);
+    .style("cursor", (k) => (clickable(k) ? "pointer" : "default"))
+    .style("font-weight", (k) => (k === sel.selected ? "700" : "400"))
+    .html((k) => `<i style="background:${colors(k)}"></i>${k}`)
+    .on("click", (_, k) => clickable(k) && sel.onSelect?.(k));
+
   const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${w} ${h}`).attr("width", "100%");
-  const area = d3.area<d3.SeriesPoint<Record<string, number | Date>>>()
-    .x((d) => x(d.data.date as Date)).y0((d) => y(d[0])).y1((d) => y(d[1])).curve(d3.curveStepAfter);
-  svg.selectAll("path").data(series).join("path").attr("fill", (s) => colors(s.key)).attr("d", area)
-    .append("title").text((s) => s.key);
+  const layer = svg.selectAll("g.s").data(series).join("g").attr("class", "s").attr("fill", (s) => colors(s.key));
+  layer.selectAll("rect").data((s) => s.map((d) => ({ key: s.key, d }))).join("rect")
+    .attr("x", (r) => x(r.d.data.date as Date)).attr("width", Math.max(bw - gap, 0.5))
+    .attr("y", (r) => y(r.d[1])).attr("height", (r) => Math.max(y(r.d[0]) - y(r.d[1]), 0))
+    // 区切り線（背景色の細い枠）。棒が細いときは付けない
+    .style("stroke", bw >= 6 ? "var(--bg)" : "none").style("stroke-width", 0.75)
+    .style("cursor", (r) => (clickable(r.key) ? "pointer" : "default"))
+    .on("click", (_, r) => clickable(r.key) && sel.onSelect?.(r.key))
+    .append("title").text((r) => {
+      const dt = r.d.data.date as Date;
+      return `${dt.getFullYear()}-${dt.getMonth() + 1}-${dt.getDate()}  ${r.key}: ${(r.d[1] - r.d[0]).toFixed(2)} h`;
+    });
   svg.append("g").attr("class", "tick").attr("transform", `translate(0,${h - m.b})`).call(d3.axisBottom(x).ticks(8));
   svg.append("g").attr("class", "tick").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5));
   svg.append("text").attr("class", "bar-label").attr("x", 4).attr("y", 10).text("h");

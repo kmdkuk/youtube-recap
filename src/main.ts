@@ -2,7 +2,7 @@ import "./style.css";
 import { drawBars, drawCalendar, drawHeatmap, drawStack } from "./charts";
 import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries, sumBy, type Bucket } from "./lib/estimate";
 import { mergeHistories, parseHistory } from "./lib/parse";
-import type { HistoryEntry, MetaMap } from "./lib/types";
+import type { HistoryEntry, MetaMap, WatchedItem } from "./lib/types";
 
 const app = document.getElementById("app")!;
 app.innerHTML = `
@@ -15,6 +15,7 @@ app.innerHTML = `
   </div>
   <p id="msg" class="note"></p>
   <div id="result" hidden>
+    <div id="filters" class="filters"></div>
     <div class="stats" id="stats"></div>
     <h2>年間カレンダー
       <select id="calYear"></select>
@@ -37,6 +38,27 @@ app.innerHTML = `
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 let history: HistoryEntry[] | null = null;
 let meta: MetaMap = {};
+const filter: { channel?: string; category?: string } = {};
+
+const channelOf = (i: WatchedItem): string => {
+  const m = meta[i.videoId];
+  return m && !m.unavailable ? m.channelTitle : i.channel;
+};
+
+/** 現在の絞り込みを適用する。skip を指定すると、その軸の絞り込みは無視する（一覧を残して切替えやすくするため）。 */
+const applyFilter = (xs: WatchedItem[], skip?: "channel" | "category"): WatchedItem[] =>
+  xs.filter(
+    (i) =>
+      (skip === "channel" || !filter.channel || channelOf(i) === filter.channel) &&
+      (skip === "category" || !filter.category || i.category === filter.category),
+  );
+
+/** 同じ項目をもう一度クリックすると解除 */
+const toggle = (axis: "channel" | "category") => (key: string) => {
+  if (filter[axis] === key) delete filter[axis];
+  else filter[axis] = key;
+  render();
+};
 
 async function load(files: FileList | File[]): Promise<void> {
   for (const f of Array.from(files)) {
@@ -80,18 +102,34 @@ async function startBackgroundFetch(h: HistoryEntry[]): Promise<void> {
 
 function render(): void {
   if (!history) return;
-  const items = estimateWatchTimes(history, meta);
+  const all = estimateWatchTimes(history, meta);
+  const items = applyFilter(all);
   const known = items.filter((i) => i.watchSec !== null);
   const hours = known.reduce((s, i) => s + (i.watchSec ?? 0), 0) / 3600;
   $("msg").textContent = fetchNote || (Object.keys(meta).length === 0 ? "meta.json が未読込のため、視聴時間・カテゴリは表示されません。" : "");
   $("result").hidden = false;
+
+  const chips = ([["channel", "チャンネル"], ["category", "カテゴリ"]] as const)
+    .filter(([k]) => filter[k])
+    .map(([k, label]) => `<button data-axis="${k}">${label}: ${filter[k]!.replace(/</g, "&lt;")} ×</button>`);
+  $("filters").innerHTML = chips.length
+    ? `絞り込み中: ${chips.join(" ")} <button data-axis="all">すべて解除</button>`
+    : `<span class="note">グラフの棒・凡例をクリックすると、チャンネル／カテゴリで絞り込めます（もう一度クリックで解除）。</span>`;
+  $("filters").querySelectorAll<HTMLButtonElement>("button").forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.axis === "all") { delete filter.channel; delete filter.category; }
+      else delete filter[btn.dataset.axis as "channel" | "category"];
+      render();
+    };
+  });
+
   $("stats").innerHTML = [
-    ["動画数", history.length.toLocaleString()],
+    ["動画数", items.length.toLocaleString()],
     ["推定総視聴時間（上限）", `${hours.toFixed(1)} h`],
     ["メタ情報あり", `${known.length.toLocaleString()} / ${items.length.toLocaleString()}`],
   ].map(([k, v]) => `<div class="stat">${k}<b>${v}</b></div>`).join("");
 
-  const years = [...new Set(items.map((i) => i.time.getFullYear()))].sort((a, b) => b - a);
+  const years = [...new Set(all.map((i) => i.time.getFullYear()))].sort((a, b) => b - a);
   const yearSel = $<HTMLSelectElement>("calYear");
   if (yearSel.options.length !== years.length) {
     yearSel.innerHTML = years.map((y) => `<option value="${y}">${y}</option>`).join("");
@@ -105,9 +143,12 @@ function render(): void {
   drawCal();
 
   const drawStackChart = () => {
-    const byCat = $<HTMLSelectElement>("stackBy").value === "category";
-    drawStack($("stack"), stackSeries(items, byCat ? (i) => i.category : (i) => meta[i.videoId]?.channelTitle ?? i.channel,
-      $<HTMLSelectElement>("stackBucket").value as Bucket));
+    const axis = $<HTMLSelectElement>("stackBy").value === "category" ? "category" : "channel";
+    drawStack(
+      $("stack"),
+      stackSeries(items, axis === "category" ? (i) => i.category : channelOf, $<HTMLSelectElement>("stackBucket").value as Bucket),
+      { selected: filter[axis], onSelect: toggle(axis) },
+    );
   };
   $("stackBy").onchange = drawStackChart;
   $("stackBucket").onchange = drawStackChart;
@@ -119,8 +160,12 @@ function render(): void {
   };
   $("mode").onchange = drawHeat;
   drawHeat();
-  drawBars($("byChannel"), sumBy(known, (i) => meta[i.videoId]?.channelTitle ?? i.channel));
-  drawBars($("byCategory"), sumBy(known, (i) => i.category), 20);
+
+  // 一覧は自軸の絞り込みを外して表示し、別の項目へ切り替えやすくする
+  drawBars($("byChannel"), sumBy(applyFilter(all, "channel").filter((i) => i.watchSec !== null), channelOf), 15,
+    { selected: filter.channel, onSelect: toggle("channel") });
+  drawBars($("byCategory"), sumBy(applyFilter(all, "category").filter((i) => i.watchSec !== null), (i) => i.category), 20,
+    { selected: filter.category, onSelect: toggle("category") });
 }
 
 $<HTMLInputElement>("files").onchange = (e) => void load((e.target as HTMLInputElement).files ?? []);
