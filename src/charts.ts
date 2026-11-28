@@ -34,3 +34,55 @@ export function drawBars(el: HTMLElement, data: { key: string; hours: number }[]
   g.append("text").attr("class", "bar-label").attr("x", (d) => left + x(d.hours) + 6).attr("y", 14)
     .text((d) => `${d.hours.toFixed(1)} h`);
 }
+
+/** GitHub 風の 1 年カレンダーヒートマップ */
+export function drawCalendar(el: HTMLElement, totals: Map<string, number>, year: number, unit: string): void {
+  const cell = 13, gap = 3, left = 28, top = 20;
+  const jan1 = new Date(year, 0, 1);
+  const start = new Date(year, 0, 1 - jan1.getDay()); // 最初の日曜
+  const end = new Date(year, 11, 31);
+  const weeks = Math.ceil((end.getTime() - start.getTime()) / (7 * 86400000)) + 1;
+  const w = left + weeks * (cell + gap), h = top + 7 * (cell + gap);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const days: { date: Date; key: string; v: number }[] = [];
+  for (let d = new Date(jan1); d <= end; d.setDate(d.getDate() + 1)) {
+    const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    days.push({ date: new Date(d), key, v: totals.get(key) ?? 0 });
+  }
+  const max = d3.max(days, (d) => d.v) || 1;
+  const color = d3.scaleSequentialSqrt(d3.interpolateGreens).domain([0, max]);
+  const svg = d3.select(el).html("").append("svg").attr("viewBox", `0 0 ${w} ${h}`).attr("width", "100%");
+  const weekOf = (d: Date) => Math.floor((d.getTime() - start.getTime()) / (7 * 86400000));
+  svg.selectAll("rect").data(days).join("rect")
+    .attr("x", (d) => left + weekOf(d.date) * (cell + gap)).attr("y", (d) => top + d.date.getDay() * (cell + gap))
+    .attr("width", cell).attr("height", cell).attr("rx", 2)
+    .attr("fill", (d) => (d.v === 0 ? "rgba(128,128,128,.18)" : color(d.v)))
+    .append("title").text((d) => `${d.key}: ${d.v.toFixed(unit === "h" ? 1 : 0)} ${unit}`);
+  svg.selectAll("text.m").data(d3.range(12)).join("text").attr("class", "bar-label")
+    .attr("x", (m) => left + weekOf(new Date(year, m, 1)) * (cell + gap)).attr("y", 12).text((m) => `${m + 1}月`);
+  svg.selectAll("text.wd").data(["", "月", "", "水", "", "金", ""]).join("text").attr("class", "bar-label")
+    .attr("x", 0).attr("y", (_, i) => top + i * (cell + gap) + cell - 2).text((d) => d);
+}
+
+/** 期間ごとの視聴時間の積み上げエリア（チャンネル別・カテゴリ別の遷移） */
+export function drawStack(el: HTMLElement, data: { keys: string[]; rows: Record<string, number | Date>[] }): void {
+  el.innerHTML = "";
+  if (data.rows.length === 0) { el.textContent = "メタ情報の取得後に表示されます。"; return; }
+  const w = 720, h = 280, m = { l: 40, r: 10, t: 10, b: 24 };
+  const colors = d3.scaleOrdinal<string>().domain(data.keys).range([...d3.schemeTableau10.slice(0, 8), "#9aa0a6"]);
+  const stackFn = d3.stack<Record<string, number | Date>>().keys(data.keys).value((d, k) => d[k] as number);
+  const series = stackFn(data.rows);
+  const x = d3.scaleTime().domain(d3.extent(data.rows, (d) => d.date as Date) as [Date, Date]).range([m.l, w - m.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(series, (s) => d3.max(s, (d) => d[1])) || 1]).nice().range([h - m.b, m.t]);
+  const legend = d3.select(el).append("div").attr("class", "legend");
+  legend.selectAll("span").data(data.keys).join("span")
+    .html((k) => `<i style="background:${colors(k)}"></i>${k}`);
+  const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${w} ${h}`).attr("width", "100%");
+  const area = d3.area<d3.SeriesPoint<Record<string, number | Date>>>()
+    .x((d) => x(d.data.date as Date)).y0((d) => y(d[0])).y1((d) => y(d[1])).curve(d3.curveStepAfter);
+  svg.selectAll("path").data(series).join("path").attr("fill", (s) => colors(s.key)).attr("d", area)
+    .append("title").text((s) => s.key);
+  svg.append("g").attr("class", "tick").attr("transform", `translate(0,${h - m.b})`).call(d3.axisBottom(x).ticks(8));
+  svg.append("g").attr("class", "tick").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5));
+  svg.append("text").attr("class", "bar-label").attr("x", 4).attr("y", 10).text("h");
+}

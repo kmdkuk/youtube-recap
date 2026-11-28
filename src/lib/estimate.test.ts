@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateWatchTimes, heatmapCounts } from "./estimate";
+import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries } from "./estimate";
 import { extractVideoId, mergeHistories, parseHistory } from "./parse";
 import type { HistoryEntry, MetaMap } from "./types";
 
@@ -53,5 +53,20 @@ describe("mergeHistories", () => {
       [e("a", "2024-01-02T00:00:00Z"), e("c", "2024-01-03T00:00:00Z")],
     );
     expect(r.map((x) => x.videoId)).toEqual(["b", "a", "c"]);
+  });
+});
+
+describe("dailyTotals / stackSeries", () => {
+  const items = estimateWatchTimes(
+    [e("a", "2024-01-01T10:00:00"), e("b", "2024-01-01T10:20:00"), e("a", "2024-01-03T10:00:00")],
+    meta,
+  );
+  it("日付ごとに集計する", () => {
+    expect(dailyTotals(items, false).get("2024-01-01")).toBe(2);
+  });
+  it("空の日を 0 で埋めて積み上げ用データを作る", () => {
+    const s = stackSeries(items, (i) => i.category, "day");
+    expect(s.rows).toHaveLength(3);
+    expect(s.rows[1]!["Music"]).toBe(0);
   });
 });

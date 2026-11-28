@@ -1,6 +1,6 @@
 import "./style.css";
-import { drawBars, drawHeatmap } from "./charts";
-import { estimateWatchTimes, heatmapCounts, sumBy } from "./lib/estimate";
+import { drawBars, drawCalendar, drawHeatmap, drawStack } from "./charts";
+import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries, sumBy, type Bucket } from "./lib/estimate";
 import { mergeHistories, parseHistory } from "./lib/parse";
 import type { HistoryEntry, MetaMap } from "./lib/types";
 
@@ -16,6 +16,16 @@ app.innerHTML = `
   <p id="msg" class="note"></p>
   <div id="result" hidden>
     <div class="stats" id="stats"></div>
+    <h2>年間カレンダー
+      <select id="calYear"></select>
+      <select id="calMode"><option value="count">動画数</option><option value="hours">推定視聴時間</option></select>
+    </h2>
+    <div id="calendar"></div>
+    <h2>視聴時間の推移
+      <select id="stackBy"><option value="channel">チャンネル別</option><option value="category">カテゴリ別</option></select>
+      <select id="stackBucket"><option value="day">日</option><option value="week">週</option><option value="month">月</option></select>
+    </h2>
+    <div id="stack"></div>
     <h2>時間帯 × 曜日 <select id="mode"><option value="count">動画数</option><option value="hours">推定視聴時間</option></select></h2>
     <div id="heat"></div>
     <h2>チャンネル別 視聴時間（上位）</h2><div id="byChannel"></div>
@@ -80,6 +90,28 @@ function render(): void {
     ["推定総視聴時間（上限）", `${hours.toFixed(1)} h`],
     ["メタ情報あり", `${known.length.toLocaleString()} / ${items.length.toLocaleString()}`],
   ].map(([k, v]) => `<div class="stat">${k}<b>${v}</b></div>`).join("");
+
+  const years = [...new Set(items.map((i) => i.time.getFullYear()))].sort((a, b) => b - a);
+  const yearSel = $<HTMLSelectElement>("calYear");
+  if (yearSel.options.length !== years.length) {
+    yearSel.innerHTML = years.map((y) => `<option value="${y}">${y}</option>`).join("");
+  }
+  const drawCal = () => {
+    const weighted = $<HTMLSelectElement>("calMode").value === "hours";
+    drawCalendar($("calendar"), dailyTotals(weighted ? known : items, weighted), Number(yearSel.value), weighted ? "h" : "本");
+  };
+  yearSel.onchange = drawCal;
+  $("calMode").onchange = drawCal;
+  drawCal();
+
+  const drawStackChart = () => {
+    const byCat = $<HTMLSelectElement>("stackBy").value === "category";
+    drawStack($("stack"), stackSeries(items, byCat ? (i) => i.category : (i) => meta[i.videoId]?.channelTitle ?? i.channel,
+      $<HTMLSelectElement>("stackBucket").value as Bucket));
+  };
+  $("stackBy").onchange = drawStackChart;
+  $("stackBucket").onchange = drawStackChart;
+  drawStackChart();
 
   const drawHeat = () => {
     const weighted = $<HTMLSelectElement>("mode").value === "hours";
