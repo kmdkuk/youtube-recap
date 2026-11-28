@@ -1,0 +1,14 @@
+:root { color-scheme: light dark; --fg:#1f2328; --bg:#fff; --muted:#6b7280; --accent:#d9381e; --card:#f6f7f9; }
+@media (prefers-color-scheme: dark) { :root { --fg:#e6e6e6; --bg:#16181d; --muted:#9aa0a6; --card:#20232a; } }
+body { margin:0; font-family:system-ui,sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width:960px; margin:0 auto; padding:16px; }
+h1 { font-size:1.4rem; } h2 { font-size:1.1rem; margin-top:2rem; }
+.drop { border:2px dashed var(--muted); border-radius:12px; padding:24px; text-align:center; background:var(--card); }
+.drop.over { border-color:var(--accent); }
+.note { color:var(--muted); font-size:.85rem; }
+.stats { display:flex; gap:12px; flex-wrap:wrap; }
+.stat { background:var(--card); border-radius:10px; padding:12px 16px; min-width:140px; }
+.stat b { display:block; font-size:1.5rem; }
+.bar-label { fill:var(--fg); font-size:12px; }
+.tick text { fill:var(--muted); }
+button, select { font:inherit; }
