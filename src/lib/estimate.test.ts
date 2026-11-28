@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries } from "./estimate";
 import { categoryName } from "./categories";
-import { estimateLength, listUnavailable } from "./unavailable";
+import { estimateKey, estimateLength, listUnavailable } from "./unavailable";
 import { extractVideoId, mergeHistories, parseHistory } from "./parse";
 import type { HistoryEntry, MetaMap } from "./types";
 
@@ -118,5 +118,14 @@ describe("estimateLength", () => {
     });
     expect(r.fromPrevEndSec).toBeNull();
     expect(r.chained).toBe(false);
+  });
+});
+
+describe("estimateKey", () => {
+  it("不明は null、連続再生なら前の終了から、それ以外は上限", () => {
+    expect(estimateKey({ upperSec: null, fromPrevEndSec: null, chained: false })).toBeNull();
+    expect(estimateKey({ upperSec: 4 * 3600, fromPrevEndSec: null, chained: false })).toBeNull();
+    expect(estimateKey({ upperSec: 300, fromPrevEndSec: 280, chained: true })).toBe(280);
+    expect(estimateKey({ upperSec: 300, fromPrevEndSec: 280, chained: false })).toBe(300);
   });
 });

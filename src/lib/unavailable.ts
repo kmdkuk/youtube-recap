@@ -98,3 +98,12 @@ export function estimateLength(row: Pick<UnavailableRow, "lastTime" | "prev" | "
     chained: prevEnd !== null && Math.abs(lastTime.getTime() - prevEnd) <= 30_000,
   };
 }
+
+/** これ以上空いていると長さの推測は当てにならない（秒） */
+export const LONG_GAP_SEC = 3 * 3600;
+
+/** 表示・ソートに使う推定の長さ[秒]。不明（直後なし・長時間空き）は null */
+export function estimateKey(e: LengthEstimate): number | null {
+  if (e.upperSec === null || e.upperSec > LONG_GAP_SEC) return null;
+  return e.chained && e.fromPrevEndSec !== null ? e.fromPrevEndSec : e.upperSec;
+}

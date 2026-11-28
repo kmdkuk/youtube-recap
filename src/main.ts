@@ -1,7 +1,7 @@
 import "./style.css";
 import { drawBars, drawCalendar, drawHeatmap, drawStack } from "./charts";
 import { dailyTotals, estimateWatchTimes, heatmapCounts, stackSeries, sumBy, type Bucket } from "./lib/estimate";
-import { listUnavailable, type Neighbor } from "./lib/unavailable";
+import { estimateKey, LONG_GAP_SEC, listUnavailable, type Neighbor } from "./lib/unavailable";
 import { mergeHistories, parseHistory } from "./lib/parse";
 import type { HistoryEntry, MetaMap, WatchedItem } from "./lib/types";
 
@@ -121,13 +121,15 @@ async function startBackgroundFetch(h: HistoryEntry[]): Promise<void> {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 let unavailKey = "";
+type SortKey = "time" | "count" | "length";
+let unavailSort: { key: SortKey; dir: 1 | -1 } = { key: "time", dir: -1 };
 
 /** 取得できなかった動画の一覧（履歴に残っているタイトル・チャンネルと、探すためのリンク付き） */
 function renderUnavailable(h: HistoryEntry[]): void {
   const rows = listUnavailable(h, meta);
   const details = $("unavailDetails");
   details.hidden = rows.length === 0;
-  const key = `${rows.length}|${h.length}`;
+  const key = `${rows.length}|${h.length}|${unavailSort.key}|${unavailSort.dir}`;
   if (rows.length === 0 || key === unavailKey) return; // 取得中の再描画で開閉状態やスクロールを乱さない
   unavailKey = key;
   const withTitle = rows.filter((r) => r.title).length;
@@ -137,11 +139,10 @@ function renderUnavailable(h: HistoryEntry[]): void {
   const LIMIT = 500;
   const gap = (s: number) => (s < 90 ? `${Math.round(s)}秒` : s < 5400 ? `${Math.round(s / 60)}分` : s < 129600 ? `${Math.round(s / 3600)}時間` : `${Math.round(s / 86400)}日`);
   const dur = (s: number) => (s < 60 ? `${Math.round(s)}秒` : s < 3600 ? `${Math.floor(s / 60)}分${String(Math.round(s % 60)).padStart(2, "0")}秒` : `${Math.floor(s / 3600)}時間${Math.round((s % 3600) / 60)}分`);
-  const LONG = 3 * 3600; // これ以上空いていると長さの推測は当てにならない
   const est = (r: (typeof rows)[number]) => {
     const e = r.estimate;
     if (e.upperSec === null) return "—";
-    if (e.upperSec > LONG) return `<span class="note">3時間以上空き（不明）</span>`;
+    if (e.upperSec > LONG_GAP_SEC) return `<span class="note">3時間以上空き（不明）</span>`;
     const main = e.chained && e.fromPrevEndSec !== null ? e.fromPrevEndSec : e.upperSec;
     const sub = [
       e.chained && e.fromPrevEndSec !== null ? "連続再生っぽい" : `上限 ${dur(e.upperSec)}`,
@@ -153,6 +154,16 @@ function renderUnavailable(h: HistoryEntry[]): void {
     n
       ? `<div>${n.title ? esc(n.title) : `<span class="note">（タイトル不明）</span>`}</div><div class="note">${n.channel ? esc(n.channel) + " · " : ""}${gap(n.gapSec)}${dir}</div>`
       : "—";
+  // 並べ替え。推定の長さが不明な行は、昇順・降順どちらでも末尾に置く
+  const val = (r: (typeof rows)[number]): number | null =>
+    unavailSort.key === "time" ? r.lastTime.getTime() : unavailSort.key === "count" ? r.count : estimateKey(r.estimate);
+  rows.sort((a, b) => {
+    const [x, y] = [val(a), val(b)];
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return (x - y) * unavailSort.dir;
+  });
+  const th = (k: SortKey, label: string, title = "") =>
+    `<th class="sortable" data-sort="${k}"${title ? ` title="${title}"` : ""}>${label}${unavailSort.key === k ? (unavailSort.dir === 1 ? " ▲" : " ▼") : ""}</th>`;
   const body = rows.slice(0, LIMIT).map((r) => {
     const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(r.videoId)}`;
     const wayback = `https://web.archive.org/web/2/${watch}`;
@@ -160,9 +171,18 @@ function renderUnavailable(h: HistoryEntry[]): void {
     return `<tr><td>${r.lastTime.toLocaleDateString("ja-JP")}</td><td>${r.count}</td><td>${r.title ? esc(r.title) : "—"}</td><td>${ch}</td><td>${near(r.prev, "前")}</td><td>${near(r.next, "後")}</td><td>${est(r)}</td>`
       + `<td><a href="${watch}" target="_blank" rel="noopener noreferrer">YouTube</a> · <a href="${wayback}" target="_blank" rel="noopener noreferrer">Wayback</a></td></tr>`;
   }).join("");
-  $("unavailTable").innerHTML = `<table><thead><tr><th>最終視聴</th><th>回数</th><th>タイトル</th><th>チャンネル</th><th>直前に見た動画</th><th>直後に見た動画</th><th title="直前の視聴時刻＋動画の長さ（連続再生なら終了時刻）と、直後の視聴時刻の差から推測。長時間空いていると当てになりません">推定の長さ</th><th>探す</th></tr></thead><tbody>${body}</tbody></table>`
+  $("unavailTable").innerHTML = `<table><thead><tr>${th("time", "最終視聴")}${th("count", "回数")}<th>タイトル</th><th>チャンネル</th><th>直前に見た動画</th><th>直後に見た動画</th>${th("length", "推定の長さ", "直前の視聴時刻＋動画の長さ（連続再生なら終了時刻）と、直後の視聴時刻の差から推測。長時間空いていると当てになりません")}<th>探す</th></tr></thead><tbody>${body}</tbody></table>`
     + (rows.length > LIMIT ? `<p class="note">新しい順に ${LIMIT} 件まで表示（全 ${rows.length} 件）。</p>` : "");
 }
+
+$("unavailTable").addEventListener("click", (e) => {
+  const th = (e.target as HTMLElement).closest<HTMLElement>("th[data-sort]");
+  if (!th || !history) return;
+  const k = th.dataset.sort as SortKey;
+  // 同じ列をもう一度押すと昇順・降順を反転。新しい列は降順（大きい順）から
+  unavailSort = unavailSort.key === k ? { key: k, dir: (unavailSort.dir * -1) as 1 | -1 } : { key: k, dir: -1 };
+  renderUnavailable(history);
+});
 
 function render(): void {
   if (!history) return;
