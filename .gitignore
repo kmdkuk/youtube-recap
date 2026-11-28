@@ -639,3 +639,6 @@ secrets/
 # 取得結果キャッシュ・出力
 cache/
 output/
+
+# このプロジェクトのソース (Python 用 lib/ 無視の例外)
+!/src/lib/

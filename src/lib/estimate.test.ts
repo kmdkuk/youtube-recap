@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { estimateWatchTimes, heatmapCounts } from "./estimate";
+import { extractVideoId, parseHistory } from "./parse";
+import type { HistoryEntry, MetaMap } from "./types";
+
+const e = (id: string, iso: string): HistoryEntry => ({ videoId: id, title: id, channel: "c", time: new Date(iso) });
+const meta: MetaMap = {
+  a: { durationSec: 600, categoryId: "1", categoryTitle: "Music", channelTitle: "c" },
+  b: { durationSec: 600, categoryId: "1", categoryTitle: "Music", channelTitle: "c" },
+};
+
+describe("estimateWatchTimes", () => {
+  it("次の動画までの間隔で打ち切る", () => {
+    const r = estimateWatchTimes([e("a", "2024-01-01T00:00:00Z"), e("b", "2024-01-01T00:05:00Z")], meta);
+    expect(r[0]!.watchSec).toBe(300);
+    expect(r[1]!.watchSec).toBe(600);
+  });
+  it("メタ情報が無ければ null", () => {
+    expect(estimateWatchTimes([e("x", "2024-01-01T00:00:00Z")], meta)[0]!.watchSec).toBeNull();
+  });
+});
+
+describe("parse", () => {
+  it("videoId を抽出し、動画以外を除外する", () => {
+    expect(extractVideoId("https://www.youtube.com/watch?v=abc")).toBe("abc");
+    const r = parseHistory([
+      { header: "YouTube", title: "Watched foo", titleUrl: "https://www.youtube.com/watch?v=abc", time: "2024-01-01T00:00:00Z" },
+      { header: "YouTube Music", title: "Watched bar", titleUrl: "https://music.youtube.com/watch?v=zzz", time: "2024-01-01T00:00:00Z" },
+      { header: "YouTube", title: "Visited post", time: "2024-01-01T00:00:00Z" },
+    ]);
+    expect(r).toHaveLength(1);
+    expect(r[0]!.title).toBe("foo");
+  });
+});
+
+describe("heatmapCounts", () => {
+  it("曜日×時間で集計する", () => {
+    const [it] = estimateWatchTimes([e("a", "2024-01-01T12:00:00")], meta);
+    expect(heatmapCounts([it!], false)[new Date("2024-01-01T12:00:00").getDay()]![12]).toBe(1);
+  });
+});
