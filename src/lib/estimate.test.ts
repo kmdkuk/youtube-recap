@@ -129,3 +129,13 @@ describe("estimateKey", () => {
     expect(estimateKey({ upperSec: 300, fromPrevEndSec: 280, chained: false })).toBe(300);
   });
 });
+
+describe("source tagging", () => {
+  it("parseHistory がファイル名を付け、合算しても残る", () => {
+    const raw = (id: string, t: string) => ({ header: "YouTube", title: "Watched x", titleUrl: `https://www.youtube.com/watch?v=${id}`, time: t });
+    const a = parseHistory([raw("a", "2024-01-01T00:00:00Z")], "main.json");
+    const b = parseHistory([raw("a", "2024-01-01T00:00:00Z"), raw("b", "2024-01-02T00:00:00Z")], "brand.json");
+    const m = mergeHistories(a, b);
+    expect(m.map((x) => x.source)).toEqual(["main.json", "brand.json"]); // 重複は先のファイルに付く
+  });
+});

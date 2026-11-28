@@ -26,3 +26,9 @@ th { position:sticky; top:0; background:var(--bg); }
 td { vertical-align:top; } td:nth-child(n+3):nth-child(-n+6) { min-width:140px; }
 th.sortable { cursor:pointer; user-select:none; white-space:nowrap; }
 th.sortable:hover { text-decoration:underline; }
+.views { margin:12px 0 8px; font-size:.95rem; display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+table.sum td { cursor:pointer; text-align:right; min-width:90px; }
+table.sum td:hover { background:rgba(128,128,128,.15); }
+table.sum td.sel { outline:2px solid #d9381e; outline-offset:-2px; }
+table.sum th { white-space:nowrap; }
+button.x { font-size:.7rem; border:none; background:none; color:var(--muted); cursor:pointer; }

@@ -10,12 +10,20 @@ app.innerHTML = `
 <main>
   <h1>YouTube Recap</h1>
   <div class="drop" id="drop">
-    <p>watch-history.json をここにドロップ、または選択（複数ファイル可。ブランドアカウント分などは追加でドロップすると合算されます）</p>
+    <p>watch-history.json をここにドロップ、または選択（複数ファイル可。ブランドアカウント分などは追加でドロップすると、ファイルごとに集計しつつ全体にも合算されます。同名のファイルは置き換え）</p>
     <input type="file" id="files" accept=".json" multiple />
     <p class="note">ファイルはブラウザ内だけで処理され、外部には送信されません。動画の長さ・カテゴリは、アップロード後に <code>.env</code> の API キーを使ってバックグラウンドで取得されます（<code>data/meta.json</code> にキャッシュ）。meta.json を手動で一緒にドロップすることもできます。</p>
   </div>
   <p id="msg" class="note"></p>
   <div id="result" hidden>
+    <div class="views">
+      表示するデータ <select id="viewSource"></select>
+      期間 <select id="viewYear"></select>
+    </div>
+    <details open>
+      <summary class="note">データ別 × 年別の一覧（セルをクリックでその範囲を表示）</summary>
+      <div id="summary" class="tablewrap"></div>
+    </details>
     <div id="filters" class="filters"></div>
     <div class="stats" id="stats"></div>
     <p class="note" id="unavail"></p>
@@ -44,6 +52,10 @@ app.innerHTML = `
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 let history: HistoryEntry[] | null = null;
+/** 読み込んだファイル名 → その履歴（重複判定のため合算は history に持つ） */
+const sources = new Map<string, HistoryEntry[]>();
+/** 表示範囲。source は ファイル名 or "all"、year は西暦 or "all" */
+const view: { source: string; year: "all" | number } = { source: "all", year: "all" };
 let meta: MetaMap = {};
 /** 非表示（グレーアウト）にしている項目。空なら全部表示 */
 const hidden = { channel: new Set<string>(), category: new Set<string>() };
@@ -83,7 +95,10 @@ async function load(files: FileList | File[]): Promise<void> {
   for (const f of Array.from(files)) {
     try {
       const json: unknown = JSON.parse(await f.text());
-      if (Array.isArray(json)) history = mergeHistories(history ?? [], parseHistory(json));
+      if (Array.isArray(json)) {
+        sources.set(f.name, parseHistory(json, f.name));
+        history = mergeHistories(...sources.values()); // 重複（同一動画・同一時刻）は先に読んだファイルに付く
+      }
       else meta = json as MetaMap;
     } catch (err) {
       $("msg").textContent = `${f.name}: ${(err as Error).message}`;
@@ -189,10 +204,82 @@ $("unavailTable").addEventListener("click", (e) => {
   renderUnavailable(history);
 });
 
+const inView = (i: WatchedItem): boolean =>
+  (view.source === "all" || i.source === view.source) && (view.year === "all" || i.time.getFullYear() === view.year);
+
+/** セレクトの選択肢を現在のデータに合わせ、存在しない選択は「すべて」に戻す */
+function syncView(all: WatchedItem[]): void {
+  const years = [...new Set(all.map((i) => i.time.getFullYear()))].sort((a, b) => b - a);
+  if (view.source !== "all" && !sources.has(view.source)) view.source = "all";
+  if (view.year !== "all" && !years.includes(view.year)) view.year = "all";
+  const fill = (id: string, opts: [string, string][], value: string) => {
+    const sel = $<HTMLSelectElement>(id);
+    const sig = opts.map(([v]) => v).join("\u0000");
+    if (sel.dataset.sig !== sig) {
+      sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+      sel.dataset.sig = sig;
+    }
+    sel.value = value;
+  };
+  fill("viewSource", [["all", "すべて合算"], ...[...sources.keys()].map((n): [string, string] => [n, n])], view.source);
+  fill("viewYear", [["all", "全期間"], ...years.map((y): [string, string] => [String(y), `${y}年`])], String(view.year));
+}
+$("viewSource").onchange = () => { view.source = $<HTMLSelectElement>("viewSource").value; render(); };
+$("viewYear").onchange = () => {
+  const v = $<HTMLSelectElement>("viewYear").value;
+  view.year = v === "all" ? "all" : Number(v);
+  render();
+};
+
+/** データ（ファイル）別 × 年別の集計表。セルのクリックで表示範囲を切り替える */
+function renderSummary(all: WatchedItem[]): void {
+  const acc = new Map<string, { count: number; sec: number }>();
+  const add = (k: string, i: WatchedItem) => {
+    const a = acc.get(k) ?? { count: 0, sec: 0 };
+    a.count++;
+    a.sec += i.watchSec ?? 0;
+    acc.set(k, a);
+  };
+  for (const i of all) {
+    const y = i.time.getFullYear();
+    for (const s of i.source ? ["all", i.source] : ["all"]) { add(`${s}|all`, i); add(`${s}|${y}`, i); }
+  }
+  const years = [...new Set(all.map((i) => i.time.getFullYear()))].sort((a, b) => b - a);
+  const cols = ["all", ...sources.keys()];
+  const head = cols.map((c) => c === "all" ? "<th>すべて合算</th>"
+    : `<th>${esc(c)} <button class="x" data-remove="${esc(c)}" title="このファイルを外す">✕</button></th>`).join("");
+  const row = (y: "all" | number) => `<tr><th>${y === "all" ? "全期間" : `${y}年`}</th>${cols.map((c) => {
+    const a = acc.get(`${c}|${y}`);
+    const sel = view.source === c && view.year === y ? " class=\"sel\"" : "";
+    const body = a ? `${a.sec > 0 ? `<div>${(a.sec / 3600).toFixed(1)} h</div>` : ""}<div class="note">${a.count.toLocaleString()} 本</div>` : "—";
+    return `<td${sel} data-source="${esc(c)}" data-year="${y}">${body}</td>`;
+  }).join("")}</tr>`;
+  $("summary").innerHTML = `<table class="sum"><thead><tr><th></th>${head}</tr></thead><tbody>${["all" as const, ...years].map(row).join("")}</tbody></table>`;
+}
+$("summary").addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  const rm = t.closest<HTMLElement>("[data-remove]");
+  if (rm) {
+    sources.delete(rm.dataset.remove!);
+    history = sources.size ? mergeHistories(...sources.values()) : null;
+    if (!history) $("result").hidden = true;
+    else render();
+    return;
+  }
+  const td = t.closest<HTMLElement>("td[data-source]");
+  if (!td) return;
+  view.source = td.dataset.source!;
+  view.year = td.dataset.year === "all" ? "all" : Number(td.dataset.year);
+  render();
+});
+
 function render(): void {
   if (!history) return;
-  const all = estimateWatchTimes(history, meta);
-  const items = applyFilter(all);
+  const all = estimateWatchTimes(history, meta); // 時間の補正は全ファイルを合わせた時系列で行う（ファイルを分けても合計が一致する）
+  syncView(all);
+  renderSummary(all);
+  const base = all.filter(inView);
+  const items = applyFilter(base);
   const known = items.filter((i) => i.watchSec !== null);
   const hours = known.reduce((s, i) => s + (i.watchSec ?? 0), 0) / 3600;
   $("msg").textContent = fetchNote || (Object.keys(meta).length === 0 ? "meta.json が未読込のため、視聴時間・カテゴリは表示されません。" : "");
@@ -225,6 +312,7 @@ function render(): void {
   if (yearSel.options.length !== years.length) {
     yearSel.innerHTML = years.map((y) => `<option value="${y}">${y}</option>`).join("");
   }
+  if (view.year !== "all") yearSel.value = String(view.year); // 期間を選んでいるときはカレンダーもその年
   const drawCal = () => {
     const weighted = $<HTMLSelectElement>("calMode").value === "hours";
     drawCalendar($("calendar"), dailyTotals(weighted ? known : items, weighted), Number(yearSel.value), weighted ? "h" : "本");
@@ -238,7 +326,7 @@ function render(): void {
     const axis = stackAxis();
     const bucket = $<HTMLSelectElement>("stackBucket").value as Bucket;
     // 凡例・色・時間軸は全データから固定し、非表示分だけ棒を縮める（絞り込んでも見た目が安定する）
-    drawStack($("stack"), stackSeries(items, keyFn[axis], bucket, 8, all), { hidden: hidden[axis], onToggle: toggle(axis) }, `${axis}|${bucket}`);
+    drawStack($("stack"), stackSeries(items, keyFn[axis], bucket, 8, base), { hidden: hidden[axis], onToggle: toggle(axis) }, `${axis}|${bucket}`);
   };
   $("stackBy").onchange = drawStackChart;
   $("stackBucket").onchange = drawStackChart;
@@ -252,9 +340,9 @@ function render(): void {
   drawHeat();
 
   // 一覧は自軸の非表示を外して表示し、グレーアウトした項目を再度 ON にできるようにする
-  drawBars($("byChannel"), sumBy(applyFilter(all, "channel").filter((i) => i.watchSec !== null), channelOf), 15,
+  drawBars($("byChannel"), sumBy(applyFilter(base, "channel").filter((i) => i.watchSec !== null), channelOf), 15,
     { hidden: hidden.channel, onToggle: toggle("channel") });
-  drawBars($("byCategory"), sumBy(applyFilter(all, "category").filter((i) => i.watchSec !== null), categoryOf), 20,
+  drawBars($("byCategory"), sumBy(applyFilter(base, "category").filter((i) => i.watchSec !== null), categoryOf), 20,
     { hidden: hidden.category, onToggle: toggle("category") });
 }
 

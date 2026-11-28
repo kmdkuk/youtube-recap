@@ -4,6 +4,8 @@ export interface HistoryEntry {
   channel: string;
   channelUrl?: string;
   time: Date;
+  /** 読み込んだファイル名（ファイル別集計用） */
+  source?: string;
 }
 
 export interface VideoMeta {

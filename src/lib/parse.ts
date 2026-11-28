@@ -20,7 +20,7 @@ export function extractVideoId(url: string | undefined): string | null {
 }
 
 /** watch-history.json を解析する。YouTube Music・投稿・広告など動画 ID の無い行は除外。 */
-export function parseHistory(json: unknown): HistoryEntry[] {
+export function parseHistory(json: unknown, source?: string): HistoryEntry[] {
   if (!Array.isArray(json)) throw new Error("watch-history.json の形式が不正です（配列ではありません）");
   const out: HistoryEntry[] = [];
   for (const raw of json as RawEntry[]) {
@@ -35,6 +35,7 @@ export function parseHistory(json: unknown): HistoryEntry[] {
       channel: raw.subtitles?.[0]?.name ?? "(不明)",
       channelUrl: raw.subtitles?.[0]?.url,
       time,
+      source,
     });
   }
   return out.sort((a, b) => a.time.getTime() - b.time.getTime());
