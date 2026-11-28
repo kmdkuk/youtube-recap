@@ -84,25 +84,29 @@ export function stackSeries(
   key: (i: WatchedItem) => string,
   bucket: Bucket,
   topN = 8,
+  /** 凡例の項目・色・時間軸を固定するための母集団。省略時は items 自身。絞り込んでも見た目が安定する */
+  universe: WatchedItem[] = items,
 ): StackData {
-  const known = items.filter((i) => i.watchSec !== null);
-  if (known.length === 0) return { keys: [], rows: [] };
-  const top = sumBy(known, key).slice(0, topN).map((r) => r.key);
+  const uni = universe.filter((i) => i.watchSec !== null);
+  if (uni.length === 0) return { keys: [], rows: [] };
+  const top = sumBy(uni, key).slice(0, topN).map((r) => r.key);
   const topSet = new Set(top);
-  const hasOther = known.some((i) => !topSet.has(key(i)));
+  const hasOther = uni.some((i) => !topSet.has(key(i)));
   const keys = hasOther ? [...top, "その他"] : top;
 
   const acc = new Map<number, Record<string, number>>();
-  for (const it of known) {
+  for (const it of items) {
+    if (it.watchSec === null) continue;
     const t = bucketStart(it.time, bucket).getTime();
     const k = topSet.has(key(it)) ? key(it) : "その他";
     const row = acc.get(t) ?? {};
     row[k] = (row[k] ?? 0) + (it.watchSec ?? 0) / 3600;
     acc.set(t, row);
   }
-  const times = [...acc.keys()];
+  const times = uni.map((i) => bucketStart(i.time, bucket).getTime());
+  const [t0, t1] = [Math.min(...times), Math.max(...times)];
   const rows: StackData["rows"] = [];
-  for (let d = new Date(Math.min(...times)); d.getTime() <= Math.max(...times); d = nextBucket(d, bucket)) {
+  for (let d = new Date(t0); d.getTime() <= t1; d = nextBucket(d, bucket)) {
     const v = acc.get(d.getTime()) ?? {};
     rows.push({ date: new Date(d), ...Object.fromEntries(keys.map((k) => [k, v[k] ?? 0])) } as StackData["rows"][number]);
   }

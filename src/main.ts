@@ -25,12 +25,13 @@ app.innerHTML = `
     <h2>視聴時間の推移
       <select id="stackBy"><option value="channel">チャンネル別</option><option value="category">カテゴリ別</option></select>
       <select id="stackBucket"><option value="day">日</option><option value="week">週</option><option value="month">月</option></select>
+      <span class="btns"><button data-act="on" data-axis="stack">全ON</button><button data-act="off" data-axis="stack">全OFF</button></span>
     </h2>
     <div id="stack"></div>
     <h2>時間帯 × 曜日 <select id="mode"><option value="count">動画数</option><option value="hours">推定視聴時間</option></select></h2>
     <div id="heat"></div>
-    <h2>チャンネル別 視聴時間（上位）</h2><div id="byChannel"></div>
-    <h2>カテゴリ別 視聴時間</h2><div id="byCategory"></div>
+    <h2>チャンネル別 視聴時間（上位） <span class="btns"><button data-act="on" data-axis="channel">全ON</button><button data-act="off" data-axis="channel">全OFF</button></span></h2><div id="byChannel"></div>
+    <h2>カテゴリ別 視聴時間 <span class="btns"><button data-act="on" data-axis="category">全ON</button><button data-act="off" data-axis="category">全OFF</button></span></h2><div id="byCategory"></div>
     <p class="note">視聴時間は「開いた動画を全編見た」前提の上限推定で、次の動画を開いた時刻で打ち切っています。</p>
   </div>
 </main>`;
@@ -38,27 +39,39 @@ app.innerHTML = `
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 let history: HistoryEntry[] | null = null;
 let meta: MetaMap = {};
-const filter: { channel?: string; category?: string } = {};
+/** 非表示（グレーアウト）にしている項目。空なら全部表示 */
+const hidden = { channel: new Set<string>(), category: new Set<string>() };
+type Axis = keyof typeof hidden;
 
 const channelOf = (i: WatchedItem): string => {
   const m = meta[i.videoId];
   return m && !m.unavailable ? m.channelTitle : i.channel;
 };
+const categoryOf = (i: WatchedItem): string => i.category;
+const keyFn: Record<Axis, (i: WatchedItem) => string> = { channel: channelOf, category: categoryOf };
 
-/** 現在の絞り込みを適用する。skip を指定すると、その軸の絞り込みは無視する（一覧を残して切替えやすくするため）。 */
-const applyFilter = (xs: WatchedItem[], skip?: "channel" | "category"): WatchedItem[] =>
-  xs.filter(
-    (i) =>
-      (skip === "channel" || !filter.channel || channelOf(i) === filter.channel) &&
-      (skip === "category" || !filter.category || i.category === filter.category),
-  );
+/** 非表示の項目を除く。skip を指定すると、その軸は除外せず残す（グレーアウトした一覧を再度 ON にできるように） */
+const applyFilter = (xs: WatchedItem[], skip?: Axis): WatchedItem[] =>
+  xs.filter((i) => (skip === "channel" || !hidden.channel.has(channelOf(i))) && (skip === "category" || !hidden.category.has(categoryOf(i))));
 
-/** 同じ項目をもう一度クリックすると解除 */
-const toggle = (axis: "channel" | "category") => (key: string) => {
-  if (filter[axis] === key) delete filter[axis];
-  else filter[axis] = key;
+/** クリックで ON/OFF。Shift+クリックは「これだけ表示」（もう一度で全表示に戻る） */
+const toggle = (axis: Axis) => (key: string, solo: boolean) => {
+  const set = hidden[axis];
+  if (solo && history) {
+    const all = [...new Set(estimateWatchTimes(history, meta).map(keyFn[axis]))];
+    const onlyThis = set.size === all.length - 1 && !set.has(key);
+    set.clear();
+    if (!onlyThis) all.filter((k) => k !== key).forEach((k) => set.add(k));
+  } else if (set.has(key)) set.delete(key);
+  else set.add(key);
   render();
 };
+
+function setAll(axis: Axis, on: boolean): void {
+  hidden[axis].clear();
+  if (!on && history) estimateWatchTimes(history, meta).forEach((i) => hidden[axis].add(keyFn[axis](i)));
+  render();
+}
 
 async function load(files: FileList | File[]): Promise<void> {
   for (const f of Array.from(files)) {
@@ -109,19 +122,12 @@ function render(): void {
   $("msg").textContent = fetchNote || (Object.keys(meta).length === 0 ? "meta.json が未読込のため、視聴時間・カテゴリは表示されません。" : "");
   $("result").hidden = false;
 
-  const chips = ([["channel", "チャンネル"], ["category", "カテゴリ"]] as const)
-    .filter(([k]) => filter[k])
-    .map(([k, label]) => `<button data-axis="${k}">${label}: ${filter[k]!.replace(/</g, "&lt;")} ×</button>`);
-  $("filters").innerHTML = chips.length
-    ? `絞り込み中: ${chips.join(" ")} <button data-axis="all">すべて解除</button>`
-    : `<span class="note">グラフの棒・凡例をクリックすると、チャンネル／カテゴリで絞り込めます（もう一度クリックで解除）。</span>`;
-  $("filters").querySelectorAll<HTMLButtonElement>("button").forEach((btn) => {
-    btn.onclick = () => {
-      if (btn.dataset.axis === "all") { delete filter.channel; delete filter.category; }
-      else delete filter[btn.dataset.axis as "channel" | "category"];
-      render();
-    };
-  });
+  const nHidden = hidden.channel.size + hidden.category.size;
+  $("filters").innerHTML = `<span class="note">凡例・棒をクリックで表示 ON/OFF（グレー＝非表示）。Shift+クリックで「これだけ表示」。${
+    nHidden ? ` 非表示: チャンネル ${hidden.channel.size} / カテゴリ ${hidden.category.size}` : ""}</span>${
+    nHidden ? ` <button id="resetAll">すべて ON に戻す</button>` : ""}`;
+  const reset = document.getElementById("resetAll");
+  if (reset) reset.onclick = () => { hidden.channel.clear(); hidden.category.clear(); render(); };
 
   $("stats").innerHTML = [
     ["動画数", items.length.toLocaleString()],
@@ -142,13 +148,12 @@ function render(): void {
   $("calMode").onchange = drawCal;
   drawCal();
 
+  const stackAxis = (): Axis => ($<HTMLSelectElement>("stackBy").value === "category" ? "category" : "channel");
   const drawStackChart = () => {
-    const axis = $<HTMLSelectElement>("stackBy").value === "category" ? "category" : "channel";
-    drawStack(
-      $("stack"),
-      stackSeries(items, axis === "category" ? (i) => i.category : channelOf, $<HTMLSelectElement>("stackBucket").value as Bucket),
-      { selected: filter[axis], onSelect: toggle(axis) },
-    );
+    const axis = stackAxis();
+    const bucket = $<HTMLSelectElement>("stackBucket").value as Bucket;
+    // 凡例・色・時間軸は全データから固定し、非表示分だけ棒を縮める（絞り込んでも見た目が安定する）
+    drawStack($("stack"), stackSeries(items, keyFn[axis], bucket, 8, all), { hidden: hidden[axis], onToggle: toggle(axis) }, `${axis}|${bucket}`);
   };
   $("stackBy").onchange = drawStackChart;
   $("stackBucket").onchange = drawStackChart;
@@ -161,12 +166,19 @@ function render(): void {
   $("mode").onchange = drawHeat;
   drawHeat();
 
-  // 一覧は自軸の絞り込みを外して表示し、別の項目へ切り替えやすくする
+  // 一覧は自軸の非表示を外して表示し、グレーアウトした項目を再度 ON にできるようにする
   drawBars($("byChannel"), sumBy(applyFilter(all, "channel").filter((i) => i.watchSec !== null), channelOf), 15,
-    { selected: filter.channel, onSelect: toggle("channel") });
-  drawBars($("byCategory"), sumBy(applyFilter(all, "category").filter((i) => i.watchSec !== null), (i) => i.category), 20,
-    { selected: filter.category, onSelect: toggle("category") });
+    { hidden: hidden.channel, onToggle: toggle("channel") });
+  drawBars($("byCategory"), sumBy(applyFilter(all, "category").filter((i) => i.watchSec !== null), categoryOf), 20,
+    { hidden: hidden.category, onToggle: toggle("category") });
 }
+
+$("result").addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
+  if (!btn) return;
+  const axis = btn.dataset.axis === "stack" ? ($<HTMLSelectElement>("stackBy").value === "category" ? "category" : "channel") : (btn.dataset.axis as Axis);
+  setAll(axis, btn.dataset.act === "on");
+});
 
 $<HTMLInputElement>("files").onchange = (e) => void load((e.target as HTMLInputElement).files ?? []);
 const drop = $("drop");
