@@ -1,7 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { categoryName } from "../src/lib/categories";
-import type { MetaMap } from "../src/lib/types";
+import { MetaStore, type MetaRow } from "./meta-store";
 
 const API = "https://www.googleapis.com/youtube/v3";
 
@@ -13,65 +10,45 @@ export function parseDuration(iso: string): number {
   return d * 86400 + h * 3600 + mi * 60 + s;
 }
 
-async function api<T>(key: string, path: string, params: Record<string, string>): Promise<T> {
-  const res = await fetch(`${API}/${path}?${new URLSearchParams({ ...params, key })}`);
-  if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
-  return (await res.json()) as T;
-}
-
 interface VideoItem {
   id: string;
   snippet: { categoryId: string; channelTitle: string };
   contentDetails: { duration: string };
 }
 
-export function readCache(cachePath: string): MetaMap {
-  return existsSync(cachePath) ? (JSON.parse(readFileSync(cachePath, "utf8")) as MetaMap) : {};
+async function listVideos(key: string, ids: string[]): Promise<VideoItem[]> {
+  const params = new URLSearchParams({ part: "snippet,contentDetails", id: ids.join(","), maxResults: "50", key });
+  const res = await fetch(`${API}/videos?${params}`);
+  if (!res.ok) throw new Error(`videos: ${res.status} ${await res.text()}`);
+  return ((await res.json()) as { items: VideoItem[] }).items;
 }
 
 export interface FetchOptions {
   ids: string[];
   key: string;
-  cachePath: string;
-  /** 取得対象（未キャッシュ）の件数が確定したとき、および 1 バッチ終わるごとに呼ばれる */
+  store: MetaStore;
+  /** 取得対象（未保存）の件数が確定したとき、および 1 バッチ終わるごとに呼ばれる */
   onProgress?: (done: number, total: number) => void;
 }
 
-/** 未キャッシュの動画だけ取得し、バッチごとに cachePath へ保存する（途中再開可能）。 */
-export async function fetchMeta({ ids, key, cachePath, onProgress }: FetchOptions): Promise<MetaMap> {
-  const meta = readCache(cachePath);
-  const todo = [...new Set(ids)].filter((id) => !meta[id]);
+/**
+ * 未保存の動画だけ取得し、50 件ごとに変更行だけを SQLite へ保存する（途中で止まっても再開できる）。
+ * API が返さなかった動画（削除・非公開など）は unavailable として保存し、次回以降は再取得しない。
+ */
+export async function fetchMeta({ ids, key, store, onProgress }: FetchOptions): Promise<void> {
+  const todo = store.missing([...new Set(ids)]);
   onProgress?.(0, todo.length);
-  if (todo.length === 0) return meta;
-
-  const cats = await api<{ items: { id: string; snippet: { title: string } }[] }>(key, "videoCategories", {
-    part: "snippet",
-    regionCode: "JP",
-    hl: "ja",
-  });
-  const catName = new Map(cats.items.map((c) => [c.id, c.snippet.title]));
-
   for (let i = 0; i < todo.length; i += 50) {
-    const res = await api<{ items: VideoItem[] }>(key, "videos", {
-      part: "snippet,contentDetails",
-      id: todo.slice(i, i + 50).join(","),
-      maxResults: "50",
+    const batch = todo.slice(i, i + 50);
+    const items = await listVideos(key, batch);
+    const got = new Map(items.map((v) => [v.id, v]));
+    const rows: MetaRow[] = batch.map((id) => {
+      const v = got.get(id);
+      return v
+        ? { id, durationSec: parseDuration(v.contentDetails.duration), categoryId: v.snippet.categoryId, channelTitle: v.snippet.channelTitle }
+        : { id, durationSec: 0, categoryId: "", channelTitle: "", unavailable: true };
     });
-    for (const v of res.items) {
-      meta[v.id] = {
-        durationSec: parseDuration(v.contentDetails.duration),
-        categoryId: v.snippet.categoryId,
-        categoryTitle: categoryName(v.snippet.categoryId, catName.get(v.snippet.categoryId) ?? ""),
-        channelTitle: v.snippet.channelTitle,
-      };
-    }
-    // API が返さなかった ID（削除・非公開）は印を付けて保存し、次回以降の再取得を避ける
-    for (const id of todo.slice(i, i + 50)) {
-      meta[id] ??= { durationSec: 0, categoryId: "", categoryTitle: "", channelTitle: "", unavailable: true };
-    }
-    mkdirSync(dirname(cachePath), { recursive: true });
-    writeFileSync(cachePath, JSON.stringify(meta));
+    store.upsert(rows);
     onProgress?.(Math.min(i + 50, todo.length), todo.length);
   }
-  return meta;
 }

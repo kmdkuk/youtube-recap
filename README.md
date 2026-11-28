@@ -20,9 +20,9 @@ Google Takeout の YouTube 視聴履歴（`watch-history.json`）をブラウザ
 
 3. `npm run dev` で起動し、ブラウザに `watch-history.json` をアップロード（ドロップ）する。
    動画の長さ・カテゴリは、開発サーバーが `.env` のキーでバックグラウンド取得し、進捗に応じてグラフが更新される。
-   取得結果は `data/meta.json` にキャッシュされ、次回以降は差分のみ取得する。API キーはブラウザには渡らない。
+   取得結果は SQLite（`data/meta.sqlite`）に保存され、次回以降は未取得の分だけ取得する。旧形式の `data/meta.json` がある場合は、初回起動時に読み取って取り込む（JSON 自体は変更・削除しない）。API キーはブラウザには渡らない。
 
-> `npm run fetch-meta -- <watch-history.json>` で CLI からも取得できる。`meta.json` をブラウザに手動でドロップしてもよい。
+> `npm run fetch-meta -- <watch-history.json>` で CLI からも同じ DB に取得できる。`meta.json` をブラウザに手動でドロップしてもよい。Node 22.5 以降（`node:sqlite` を使用）が必要。
 
 ## 開発
 

@@ -111,18 +111,32 @@ async function load(files: FileList | File[]): Promise<void> {
 
 let fetchNote = "";
 
-/** サーバー(.env の API キー)にメタ情報取得をバックグラウンドで依頼し、進捗をポーリングして再描画する。 */
+/**
+ * サーバー(SQLite + .env の API キー)からメタ情報を取り込む。
+ * 保存済みの分は先に差分取得で反映し、キーがあれば未取得の分をバックグラウンド取得して、進捗に応じて再描画する。
+ */
 async function startBackgroundFetch(h: HistoryEntry[]): Promise<void> {
+  let rev = 0;
+  /** rev より新しい行だけ取り込む（毎回全件は取らない） */
+  const pull = async () => {
+    const r = (await (await fetch(`/api/meta/since?rev=${rev}`)).json()) as { rev: number; rows: MetaMap };
+    rev = r.rev;
+    meta = { ...meta, ...r.rows };
+  };
   try {
+    await pull(); // 保存済みの分
+    fetchNote = "";
+    render();
     const st0 = (await (await fetch("/api/meta/status")).json()) as { keyConfigured: boolean };
+    const ids = [...new Set(h.map((e) => e.videoId))];
     if (!st0.keyConfigured) {
-      fetchNote = "YOUTUBE_API_KEY が未設定です。.env に設定して再起動するか、meta.json を手動で読み込んでください。";
+      if (ids.some((id) => !meta[id])) fetchNote = "未取得の動画があります。.env に YOUTUBE_API_KEY を設定して再起動すると、取得を続けられます。";
       return render();
     }
-    await fetch("/api/meta/start", { method: "POST", body: JSON.stringify({ ids: [...new Set(h.map((e) => e.videoId))] }) });
+    await fetch("/api/meta/start", { method: "POST", body: JSON.stringify({ ids }) });
     for (;;) {
       const st = (await (await fetch("/api/meta/status")).json()) as { running: boolean; done: number; total: number; error: string | null };
-      meta = { ...meta, ...((await (await fetch("/api/meta")).json()) as MetaMap) };
+      await pull();
       fetchNote = st.error ? `メタ情報の取得に失敗: ${st.error}` : st.running ? `メタ情報を取得中… ${st.done} / ${st.total}` : "";
       render();
       if (!st.running) return;
